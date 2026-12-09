@@ -3,13 +3,20 @@ import React, { useEffect, useState } from 'react'
 import '../i18n/domains/wizard.gen'
 import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, joinNotices, locText, t } from '../i18n'
-import { AppState, DataRootCheck, DataRootChoice, Locale, MarketCatalogItem, ResolvedLocalePack, Task } from '../types'
+import { AppState, DataRootChoice, Locale, MarketCatalogItem, ResolvedLocalePack, Task } from '../types'
 import { Button } from '../ui/controls'
 import { PopupSelect } from '../ui/settings'
 import { gpuCompatHint, recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { describeHostWHPX } from '../lib/hypervisor'
 import { hasStambhaRuntime } from '../lib/endpoints'
 import { isDefaultRuntime, runtimePackages } from '../lib/runtimeStatus'
+import {
+  DATA_ROOT_CHECK_DEBOUNCE_MS,
+  DataRootCheckState,
+  DataRootSelection,
+  resolveVisibleDataRootCheck,
+  shouldShowCustomFreeHint,
+} from '../lib/setupFolder'
 import { api } from '../wails'
 import { PluginAppIcon } from './PluginAppIcon'
 import { RuntimeGraphicsModes, RuntimeOnline } from './RuntimeOnline'
@@ -52,39 +59,54 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
   const [choices, setChoices] = useState<DataRootChoice[]>([])
   const [custom, setCustom] = useState('')
   const [customMode, setCustomMode] = useState(false)
-  const [selected, setSelected] = useState('')
-  const [check, setCheck] = useState<DataRootCheck | null>(null)
+  const [selection, setSelection] = useState<DataRootSelection>({ path: '', source: 'preset', immediate: true })
+  const [check, setCheck] = useState<DataRootCheckState | null>(null)
   const [busy, setBusy] = useState(false)
   // A market language pack for the OS language, looked up once on first launch.
   const [langPack, setLangPack] = useState<MarketCatalogItem | null>(null)
   const [langPackOn, setLangPackOn] = useState(true)
+
+  const selectPath = (path: string, source: DataRootSelection['source'], immediate: boolean) => {
+    setSelection((prev) => (prev.path === path && prev.source === source ? prev : { path, source, immediate }))
+  }
 
   useEffect(() => {
     api.SuggestDataRoots().then((list) => {
       const l = list ?? []
       setChoices(l)
       const rec = l.find((c) => c.recommended) ?? l[0]
-      if (rec) setSelected(rec.path)
+      if (rec) selectPath(rec.path, 'preset', true)
     }).catch((e) => onError(tr('failGeneric'), e))
     api.SuggestLanguagePack().then((p) => { if (p?.entry) setLangPack(p) }).catch((e) => console.warn('[setup] SuggestLanguagePack failed:', e))
   }, [])
 
   useEffect(() => {
-    if (!selected) { setCheck(null); return }
+    if (!selection.path) { setCheck(null); return }
     let live = true
-    api.CheckDataRoot(selected)
-      .then((c) => { if (live) setCheck(c) })
-      .catch((e) => {
-        if (live) setCheck(null)
-        console.warn('[setup] CheckDataRoot failed:', e)
-      })
-    return () => { live = false }
-  }, [selected])
+    const run = () => {
+      api.CheckDataRoot(selection.path)
+        .then((c) => { if (live) setCheck({ result: c, source: selection.source }) })
+        .catch((e) => {
+          if (live) setCheck(null)
+          console.warn('[setup] CheckDataRoot failed:', e)
+        })
+    }
+    if (selection.immediate) {
+      run()
+      return () => { live = false }
+    }
+    const timer = setTimeout(run, DATA_ROOT_CHECK_DEBOUNCE_MS)
+    return () => { live = false; clearTimeout(timer) }
+  }, [selection, locale])
+
+  const selected = selection.path
+  const visibleCheck = resolveVisibleDataRootCheck(selection, check)
+  const showCustomFree = shouldShowCustomFreeHint(selection, visibleCheck)
 
   const browse = async () => {
     try {
       const dir = await api.PickDirectory(tr('setupTitle'))
-      if (dir) { setCustom(dir); setCustomMode(true); setSelected(dir) }
+      if (dir) { setCustom(dir); setCustomMode(true); selectPath(dir.trim(), 'custom', true) }
     } catch (e) {
       console.warn('[setup] PickDirectory failed:', e)
       onError(tr('failGeneric'), e)
@@ -118,23 +140,26 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
 
   const osTag = state.detected_locale || locale
 
-  const option = (path: string, meta: React.ReactNode) => (
-    <label key={path} className="choice-card" data-selected={selected === path}>
-      <input type="radio" name="data-root" checked={selected === path} onChange={() => setSelected(path)} />
-      <HardDrive size={18} aria-hidden="true" />
-      <span className="choice-card-main">
-        <span className="mono choice-card-path">{path}</span>
-        <span className="choice-card-meta">{meta}</span>
-      </span>
-    </label>
-  )
+  const option = (path: string, meta: React.ReactNode) => {
+    const isSelected = selection.source === 'preset' && selected === path
+    return (
+      <label key={path} className="choice-card" data-selected={isSelected}>
+        <input type="radio" name="data-root" checked={isSelected} onChange={() => selectPath(path, 'preset', true)} />
+        <HardDrive size={18} aria-hidden="true" />
+        <span className="choice-card-main">
+          <span className="mono choice-card-path">{path}</span>
+          <span className="choice-card-meta">{meta}</span>
+        </span>
+      </label>
+    )
+  }
 
   const notices: string[] = []
-  if (check?.error) notices.push(check.error)
-  else if (check) {
-    if (check.system) notices.push(tr('setupWarnSystem'))
-    if (check.external) notices.push(tr('setupWarnExternal'))
-    if (check.free_gb > 0 && check.free_gb < LOW_SPACE_GB) notices.push(tr('setupWarnSpace'))
+  if (visibleCheck?.error) notices.push(visibleCheck.error)
+  else if (visibleCheck) {
+    if (visibleCheck.system) notices.push(tr('setupWarnSystem'))
+    if (visibleCheck.external) notices.push(tr('setupWarnExternal'))
+    if (visibleCheck.free_gb > 0 && visibleCheck.free_gb < LOW_SPACE_GB) notices.push(tr('setupWarnSpace'))
   }
 
   return (
@@ -143,41 +168,47 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
         <h1>{tr('setupTitle')}</h1>
         <p>{tr('setupDesc')}</p>
       </div>
-      <div className="choices-list" role="radiogroup" aria-label={tr('setupTitle')}>
-        {choices.map((c) => option(c.path, (
-          <>
-            {tr('setupFree', { n: c.free_gb.toFixed(0) })}
-            {c.recommended && <span className="badge rg-p-badge badge-accent">{tr('setupRecommended')}</span>}
-            {c.system && <span className="badge rg-p-badge">{tr('setupSystem')}</span>}
-            {c.external && <span className="badge rg-p-badge badge-warn">{tr('setupExternal')}</span>}
-          </>
-        )))}
-        {customMode ? (
-          <div className="input-group">
-            <input
-              className="input rg-p-input mono"
-              aria-label={tr('setupOther')}
-              value={custom}
-              placeholder="D:\VMs\reims-go"
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-              onFocus={() => custom && setSelected(custom)}
-              onChange={(e) => { setCustom(e.target.value); setSelected(e.target.value.trim()) }}
-            />
-            <Button icon={<FolderOpen size={14} />} onClick={browse}>{tr('choose')}</Button>
-          </div>
-        ) : (
-          <Button variant="ghost" icon={<FolderOpen size={14} />} onClick={() => setCustomMode(true)} className="choice-other">{tr('setupOther')}</Button>
-        )}
+      <div className="setup-choices">
+        <div className="choices-list" role="radiogroup" aria-label={tr('setupTitle')}>
+          {choices.map((c) => option(c.path, (
+            <>
+              {tr('setupFree', { n: c.free_gb.toFixed(0) })}
+              {c.recommended && <span className="badge rg-p-badge badge-accent">{tr('setupRecommended')}</span>}
+              {c.system && <span className="badge rg-p-badge">{tr('setupSystem')}</span>}
+              {c.external && <span className="badge rg-p-badge badge-warn">{tr('setupExternal')}</span>}
+            </>
+          )))}
+          {customMode ? (
+            <div className="input-group">
+              <input
+                className="input rg-p-input mono"
+                aria-label={tr('setupOther')}
+                value={custom}
+                placeholder="D:\VMs\reims-go"
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+                onFocus={() => { const v = custom.trim(); if (v) selectPath(v, 'custom', true) }}
+                onChange={(e) => { const v = e.target.value; setCustom(v); selectPath(v.trim(), 'custom', false) }}
+              />
+              <Button icon={<FolderOpen size={14} />} onClick={browse}>{tr('choose')}</Button>
+            </div>
+          ) : (
+            <Button variant="ghost" icon={<FolderOpen size={14} />} onClick={() => setCustomMode(true)} className="choice-other">{tr('setupOther')}</Button>
+          )}
+        </div>
+        <div className="setup-feedback" aria-live="polite">
+          {notices.length > 0 && (
+            <div className={visibleCheck?.error ? 'notice notice-error' : 'hint warn'} role={visibleCheck?.error ? 'alert' : undefined}>
+              {joinNotices(locale, notices)}
+            </div>
+          )}
+          {!visibleCheck?.error && visibleCheck?.has_config && <div className="hint">{tr('setupReuse')}</div>}
+          {showCustomFree && (
+            <div className="hint">{tr('setupFree', { n: visibleCheck.free_gb.toFixed(0) })}</div>
+          )}
+        </div>
       </div>
-      {notices.length > 0 && (
-        <div className={check?.error ? 'notice notice-error' : 'hint warn'}>{joinNotices(locale, notices)}</div>
-      )}
-      {!check?.error && check?.has_config && <div className="hint">{tr('setupReuse')}</div>}
-      {customMode && check && check.path === custom && !check.error && (
-        <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
-      )}
       {langPack && (
         <label className="setup-langpack">
           <input type="checkbox" checked={langPackOn} disabled={busy} onChange={(e) => setLangPackOn(e.target.checked)} />
@@ -200,7 +231,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
           onChange={onLocale}
           options={getLocaleOptions(locales, locale, state.detected_locale)}
         />
-        <Button variant="primary" busy={busy} disabled={!selected || !!check?.error} onClick={next}>{tr('setupContinue')}</Button>
+        <Button variant="primary" busy={busy} disabled={!selected || !!visibleCheck?.error} onClick={next}>{tr('setupContinue')}</Button>
       </div>
     </>
   )

@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["l5z12"],
+  "zh": "首次启动在「选择数据目录」中输入自定义路径时，界面不再随按键上下抖动。",
+  "en": "Stop the Choose a data folder screen from shaking vertically while typing a custom path on first launch."
+}

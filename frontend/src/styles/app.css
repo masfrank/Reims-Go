@@ -1304,8 +1304,14 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .fieldset legend { padding: 0; margin-bottom: var(--sp-2); }
 
 /* ── First launch ──────────────────────────────────────── */
-.setup { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: grid; place-items: center; padding: var(--sp-8) var(--sp-4); }
+.setup {
+  flex: 1; overflow-y: auto; scrollbar-gutter: stable both-edges; overscroll-behavior: contain;
+  display: grid; justify-items: center; align-items: start; align-content: start;
+  padding: clamp(var(--sp-8), 10vh, 96px) var(--sp-4) var(--sp-8);
+}
 .setup-card { width: 560px; max-width: 100%; display: flex; flex-direction: column; gap: var(--sp-6); }
+.setup-choices { display: flex; flex-direction: column; gap: var(--sp-2); }
+.setup-feedback { display: flex; flex-direction: column; gap: var(--sp-1); min-height: 44px; overflow-wrap: anywhere; }
 .setup-head h1 { font-size: var(--fs-24); font-weight: var(--fw-strong); letter-spacing: -0.02em; text-wrap: balance; }
 .setup-head p { margin-top: var(--sp-1); color: var(--text-2); font-size: var(--fs-14); }
 .setup-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
@@ -1345,7 +1351,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .choice-card-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .choice-card-path { font-size: var(--fs-13); color: var(--text); overflow-wrap: anywhere; }
 .choice-card-meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.choice-other { align-self: flex-start; }
+.choice-other { align-self: flex-start; height: 32px; }
 .task-inline { display: flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
 
 .guide-cmd { margin-top: var(--sp-2); }
