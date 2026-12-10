@@ -38,8 +38,8 @@ const LOW_SPACE_GB = 60
 export const Setup: React.FC<Props> = (p) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(p.locale, k, v)
   return (
-    <div className="setup">
-      <div className="setup-card">
+    <div className="setup v2-setup">
+      <div className="setup-card v2-setup-card">
         {p.stage === 'folder' ? <FolderStep {...p} tr={tr} /> : <RuntimeStep {...p} tr={tr} />}
       </div>
     </div>
@@ -119,9 +119,11 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
   const osTag = state.detected_locale || locale
 
   const option = (path: string, meta: React.ReactNode) => (
-    <label key={path} className="choice-card" data-selected={selected === path}>
+    <label key={path} className="choice-card v2-setup-choice" data-selected={selected === path}>
       <input type="radio" name="data-root" checked={selected === path} onChange={() => setSelected(path)} />
-      <HardDrive size={18} aria-hidden="true" />
+      <span className="tile-badge is-sky v2-setup-choice-ic" aria-hidden="true">
+        <HardDrive size={16} />
+      </span>
       <span className="choice-card-main">
         <span className="mono choice-card-path">{path}</span>
         <span className="choice-card-meta">{meta}</span>
@@ -139,7 +141,8 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
 
   return (
     <>
-      <div className="setup-head">
+      <div className="setup-head v2-setup-head">
+        <span className="v2-setup-step-pill mono">1 / 2</span>
         <h1>{tr('setupTitle')}</h1>
         <p>{tr('setupDesc')}</p>
       </div>
@@ -179,7 +182,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
         <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
       )}
       {langPack && (
-        <label className="setup-langpack">
+        <label className="setup-langpack v2-setup-langpack">
           <input type="checkbox" checked={langPackOn} disabled={busy} onChange={(e) => setLangPackOn(e.target.checked)} />
           <PluginAppIcon kind="locale" size="sm" />
           <span className="setup-langpack-main">
@@ -193,7 +196,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
           </span>
         </label>
       )}
-      <div className="setup-foot">
+      <div className="setup-foot v2-setup-foot">
         <PopupSelect
           label={tr('language')}
           value={state.config.locale || 'auto'}
@@ -241,13 +244,14 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
   const recMem = recommendedMemoryGB(host)
   return (
     <>
-      <div className="setup-head">
+      <div className="setup-head v2-setup-head">
+        <span className="v2-setup-step-pill mono">2 / 2</span>
         <h1>{tr('setupRuntimeTitle')}</h1>
         <p>{tr('setupRuntimeDesc')}</p>
       </div>
       <section className="section">
         <div className="section-title">{tr('setupCheck')}</div>
-        <div className="list">
+        <div className="list v2-setup-list">
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('hostWHPX')}</div>
@@ -303,7 +307,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
           </div>
         </div>
       </section>
-      <div className="list">
+      <div className="list v2-setup-list">
         <RuntimeOnline
           locale={locale}
           channel={state.config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
@@ -328,7 +332,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
           </div>
         ))}
       </div>
-      <div className="setup-foot">
+      <div className="setup-foot v2-setup-foot">
         <Button variant="ghost" onClick={onImportRuntime}>{tr('setupImport')}</Button>
         <Button variant={ready ? 'primary' : 'secondary'} disabled={runtimeTask?.status === 'running'} onClick={onFinish}>
           {tr(ready ? 'setupDone' : 'setupLater')}

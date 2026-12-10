@@ -122,6 +122,7 @@ func (p *vmPoller) tick(ctx context.Context) {
 	for key := range change.removed {
 		a.forgetVM(key)
 	}
+	a.observeVMPollActivity(vms)
 	if ib != nil {
 		ib.SetTargets(imeTargets(vms))
 	}
@@ -242,6 +243,7 @@ func (a *App) forgetVM(key string) {
 		a.stopPacketBridge(name)
 	}
 	a.forgetComputerUseOwnedVM(key)
+	a.clearVMActivity(key)
 	// A disabled driver's VMs may leave the list without being deleted.
 	if parsed && a.driverFor(driver.VMInfo{DriverID: ref.DriverID}) != nil {
 		a.discardMaterializedSecretsForVM(key)

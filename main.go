@@ -108,10 +108,10 @@ func main() {
 		Title:              "Reims-Go",
 		StartHidden:        launch.Background,
 		SingleInstanceLock: instanceLock,
-		Width:              1120,
-		Height:             740,
-		MinWidth:           920,
-		MinHeight:          600,
+		Width:              1280,
+		Height:             820,
+		MinWidth:           960,
+		MinHeight:          640,
 		// macOS extends content behind a titled native window; a frameless
 		// window would also remove the system traffic-light controls.
 		Frameless: runtime.GOOS != "darwin",

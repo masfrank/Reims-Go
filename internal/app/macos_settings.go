@@ -177,8 +177,10 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 			delete(a.pendingChanges, key)
 		}
 	}
+	pendingCount := len(a.pendingChanges[key])
 	a.mu.Unlock()
 	a.wakePoll()
+	a.recordVMSettingsApplied(key, opts.Name, pendingCount)
 	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
 	a.emitStateChanged()
 	return nil
@@ -463,6 +465,7 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	} else if err := a.applyPacketNetwork(ctx, c, d, mode, selected, record); err != nil {
 		return VMNetworkSettings{}, err
 	}
+	a.recordVMNetworkChanged(vmKey(name), name, mode, selected.Name)
 	a.emitStateChanged()
 	settings, err := a.GetVMNetworkSettings(name)
 	if err != nil {

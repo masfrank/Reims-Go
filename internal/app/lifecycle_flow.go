@@ -169,6 +169,15 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	a.transitions[key] = "starting"
 	delete(a.pendingChanges, key)
 	a.mu.Unlock()
+	a.resetVMActivityBootWarnings(key)
+	a.recordVMActivity(VMActivityEvent{
+		VMKey:    key,
+		Level:    "info",
+		Category: "lifecycle",
+		Code:     "start_requested",
+		TitleKey: "vmActivityStartRequested",
+		Params:   map[string]string{"name": ref.Name},
+	})
 	a.emitStateChanged()
 	startAt := time.Now()
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
@@ -188,6 +197,16 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		a.mu.Lock()
 		delete(a.transitions, key)
 		a.mu.Unlock()
+		a.recordVMActivity(VMActivityEvent{
+			VMKey:     key,
+			Level:     "error",
+			Category:  "lifecycle",
+			Code:      "start_failed",
+			TitleKey:  "vmActivityStartFailed",
+			DetailKey: "vmActivityStartFailedDetail",
+			Params:    map[string]string{"name": ref.Name, "error": err.Error()},
+			Actions:   []string{"export_diagnostics"},
+		})
 		a.emitVMLogForDriver(ref.DriverID, ref.Name, "Start error: "+err.Error())
 		a.emitStateChanged()
 		return err
@@ -390,6 +409,7 @@ func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 		a.telemetryMu.Lock()
 		delete(a.vmTelemetry, key)
 		a.telemetryMu.Unlock()
+		a.clearVMActivity(key)
 		a.mu.Lock()
 		delete(a.pendingChanges, key)
 		delete(a.transitions, key)

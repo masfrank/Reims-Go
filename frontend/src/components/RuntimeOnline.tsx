@@ -23,6 +23,13 @@ interface Props {
 
 const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.ceil(b / 1e6)} MB`)
 
+export function formatQemuVersion(raw?: string): string {
+  if (!raw) return ''
+  const cleaned = raw.replace(/^QEMU emulator version\s*/i, 'QEMU ').trim()
+  const m = /^(.*?)\s*\[(.+)\]$/.exec(cleaned)
+  return m ? `${m[1].trim()} · ${m[2].trim()}` : cleaned
+}
+
 interface ModeProps {
   locale: Locale
   provider: InstalledRuntime
@@ -69,7 +76,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
 
   const latest = remote?.[0]
   const { active, latestCommit, activeIsLatest, updatable, switchRecommended } = describeRuntimeStatus(installed, latest)
-  const qemuVersion = active?.manifest.qemu_version?.replace(/^QEMU emulator version\s*/i, 'QEMU ')
+  const qemuVersion = formatQemuVersion(active?.manifest.qemu_version)
   const activePackage = active && runtimePackages(installed).find(({ runtime, legacy }) => legacy && runtime.commit === (active.bundled_with || active.commit))
   const running = task?.status === 'running'
 
@@ -122,9 +129,14 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
         <div className="row-main">
           <div className="row-title">
             {active ? <>{tr('runtimeCurrent')} <span className="mono">{active.bundled_with || active.commit}</span></> : tr('runtimeOnline')}
+            {!running && switchRecommended && (
+              <span className="badge rg-p-badge badge-warn">{tr('runtimeNotLatest')}</span>
+            )}
+            {!running && active && activeIsLatest && (
+              <span className="badge rg-p-badge badge-ok">{tr('runtimeUpToDate')}</span>
+            )}
           </div>
           {sub}
-          {activePackage?.legacy && <RuntimeGraphicsModes locale={locale} provider={activePackage.runtime} legacy={activePackage.legacy} onActivate={onActivate} />}
         </div>
         <div className="row-right">
           {running && task?.cancelable ? (
@@ -137,13 +149,20 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
             <Button variant="primary" icon={<Download size={14} />} onClick={() => onInstall(latest!.commit)}>
               {tr(active ? 'runtimeUpdate' : 'runtimeInstall')}
             </Button>
-          ) : !running && switchRecommended ? (
-            <span className="badge rg-p-badge badge-warn">{tr('runtimeNotLatest')}</span>
-          ) : !running && active && activeIsLatest ? (
-            <span className="badge rg-p-badge badge-ok">{tr('runtimeUpToDate')}</span>
           ) : null}
         </div>
       </div>
+      {activePackage?.legacy && (
+        <div className="row">
+          <div className="row-main">
+            <div className="row-title">{tr('runtimeGraphicsMode')}</div>
+            <div className="row-sub">{tr('runtimeGraphicsModeHint')}</div>
+          </div>
+          <div className="row-right">
+            <RuntimeGraphicsModes locale={locale} provider={activePackage.runtime} legacy={activePackage.legacy} onActivate={onActivate} />
+          </div>
+        </div>
+      )}
       <div className="row">
         <div className="row-main">
           <div className="row-title">{tr('runtimeAlpha')}</div>

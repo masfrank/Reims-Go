@@ -26,9 +26,9 @@ function sourceKey(src: ImageSourceContribution): string {
 }
 
 /**
- * Top-level Images page: hosts plugin-registered image source tabs via a top
- * Segmented control. Built-in plugins (such as macOS Images) mount native host
- * views; external plugins render in a sandboxed L4 iframe.
+ * Top-level Images page: hosts plugin-registered image source tabs in the
+ * single-row v2.5 header. Built-in plugins (such as macOS Images) mount native
+ * host views; external plugins render in a sandboxed L4 iframe.
  */
 export const ImagesPage: React.FC<Props> = ({
   locale,
@@ -69,17 +69,28 @@ export const ImagesPage: React.FC<Props> = ({
   }
 
   return (
-    <div className="page installers-page">
-      <header className="page-head">
+    <div className="page installers-page v2-images-page">
+      <header className="page-head v2-images-head">
         <div className="page-title installers-page-title">
           <h1>{tr('installersTitle')}</h1>
           <span>{tr('installersHint')}</span>
         </div>
         {activeSource && (
           <div className="actions">
+            {sources.length > 1 && (
+              <Segmented
+                label={tr('imagesSourcesLabel')}
+                value={activeKey}
+                onChange={setSelectedKey}
+                options={sources.map((src) => ({
+                  value: sourceKey(src),
+                  label: locText(src.title, locale, src.id),
+                }))}
+              />
+            )}
             <IconButton
               label={tr('refresh')}
-              icon={<RefreshCw size={16} className={activeBusy ? 'spin' : undefined} />}
+              icon={<RefreshCw size={15} className={activeBusy ? 'spin' : undefined} />}
               disabled={activeBusy}
               onClick={triggerRefresh}
             />
@@ -87,25 +98,13 @@ export const ImagesPage: React.FC<Props> = ({
         )}
       </header>
 
-      {sources.length > 0 && (
-        <div className="images-switch">
-          <Segmented
-            label={tr('imagesSourcesLabel')}
-            value={activeKey}
-            onChange={setSelectedKey}
-            options={sources.map((src) => ({
-              value: sourceKey(src),
-              label: locText(src.title, locale, src.id),
-            }))}
-          />
-        </div>
-      )}
-
       {pluginUI === null ? (
         <WordmarkLoader className="installers-loader" />
       ) : !activeSource ? (
-        <div className="empty-panel images-empty">
-          <Disc3 size={28} aria-hidden="true" />
+        <div className="empty-panel images-empty v2-images-empty">
+          <span className="tile-badge tile-badge-lg is-sky" aria-hidden="true">
+            <Disc3 size={20} />
+          </span>
           <div className="images-empty-title">{tr('imagesNoSourcesTitle')}</div>
           <div className="images-empty-desc">{tr('imagesNoSourcesDesc')}</div>
           <Button variant="primary" icon={<Puzzle size={14} aria-hidden="true" />} onClick={onOpenPlugins}>

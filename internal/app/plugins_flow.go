@@ -116,17 +116,7 @@ func (a *App) initPlugins() {
 				}
 				return srv, port, err
 			},
-			StopGuestTools: func() {
-				a.mu.Lock()
-				gt := a.guestTools
-				a.guestTools = nil
-				a.mu.Unlock()
-				if gt != nil {
-					shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-					_ = gt.Close(shutCtx)
-					cancel()
-				}
-			},
+			StopGuestTools: a.stopGuestTools,
 			LoadAndRegisterGuestTools: func(srv *guesttools.Server, port int, dir, name string) (guesttools.VMConfig, error) {
 				epoch := a.vmDeleteEpoch(name)
 				// The start hook can receive a directory read before the VM was deleted.

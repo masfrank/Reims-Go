@@ -79,32 +79,65 @@
   --r-lg: 12px;
   --r-xl: 16px;
 
-  /* Surfaces (macOS Tahoe Light) */
+  /* Surfaces (Win11 Mica + macOS Tahoe Light — Redesign v2.5) */
   --surface-0: #ffffff;
   --surface-canvas: #ffffff;
-  --surface-sidebar-rail: linear-gradient(180deg, #e7f0fa 0%, #dde8f7 100%);
-  --surface-sidebar: linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(247, 250, 255, 0.72) 100%);
-  --surface-sidebar-border: rgba(255, 255, 255, 0.90);
-  --surface-sidebar-shadow: 0 4px 18px rgba(15, 35, 70, 0.065), 0 0 0 1px rgba(15, 23, 42, 0.06);
-  --surface-chrome: linear-gradient(180deg, #eff4fb 0%, #e8f0fa 100%);
-  --surface-statusbar: #eef3fa;
-  --surface-1: #f5f6f8;
+  --surface-sidebar-rail: #f0f4fa;
+  --surface-sidebar: #f0f4fa;
+  --surface-sidebar-border: rgba(15, 23, 42, 0.08);
+  --surface-sidebar-shadow: none;
+  --surface-chrome: #eef2f8;
+  --surface-statusbar: #eef2f8;
+  --surface-1: #f7f8fa;
   --surface-card-elevated: #ffffff;
   --surface-2: rgba(255, 255, 255, 0.98);
   --surface-input: #ffffff;
   --surface-hover: rgba(15, 23, 42, 0.048);
-  --surface-active: rgba(15, 23, 42, 0.085);
+  --surface-active: rgba(15, 23, 42, 0.082);
   --border: rgba(15, 23, 42, 0.08);
   --border-strong: rgba(15, 23, 42, 0.14);
   --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --scrim: rgba(15, 23, 42, 0.34);
-  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025);
-  --shadow-overlay: 0 16px 36px rgba(15, 23, 42, 0.16), 0 3px 10px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-overlay: 0 18px 42px rgba(15, 23, 42, 0.18), 0 3px 10px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.07);
   /* Retained for UI Contract v1 (uiApi 1.0.0) theme compatibility; unused by default
      base styles while main.go runs WebView2 in software compositing mode. */
   --blur-chrome: blur(20px) saturate(180%);
   --blur-overlay: blur(18px) saturate(165%);
+
+  /* v2.5 Extended Surfaces, Hardware Display, Semantic Bars & Colored Icon Tiles
+     Derived from public UI Contract semantic tokens so installed themes style all v2.5 surfaces. */
+  --v2-mica: var(--surface-sidebar);
+  --v2-raised: var(--surface-1);
+  --v2-card: var(--surface-card-elevated, var(--surface-2));
+  --v2-card-border: var(--border);
+  --v2-track: rgba(15, 23, 42, 0.10);
+  --v2-nav-active: var(--accent-soft);
+  --v2-nav-active-fg: var(--accent-soft-text);
+  --v2-commit-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+  --v2-commit-border: color-mix(in srgb, var(--accent) 22%, transparent);
+  --v2-info-border: color-mix(in srgb, var(--accent) 26%, transparent);
+  --v2-bar-ok: var(--status-running);
+  --v2-bar-purple: #af52de;
+  --v2-switch-on: var(--accent);
+  --v2-knob: #ffffff;
+  --v2-disp-bezel: #14151a;
+  --v2-disp-rim: #cfd4de;
+  --v2-stand-top: #c2c7d1;
+  --v2-stand-mid: #dde1e8;
+  --v2-stand-bot: #cfd4de;
+  --v2-stand-rim: #ffffff;
+  --v2-tile-indigo-bg: rgba(79, 70, 229, 0.10);
+  --v2-tile-indigo-fg: #4f46e5;
+  --v2-tile-sky-bg: rgba(14, 165, 233, 0.10);
+  --v2-tile-sky-fg: #0284c7;
+  --v2-tile-amber-bg: rgba(245, 158, 11, 0.11);
+  --v2-tile-amber-fg: #d97706;
+  --v2-tile-slate-bg: rgba(100, 116, 139, 0.10);
+  --v2-tile-slate-fg: #475569;
+  --v2-tile-violet-bg: rgba(124, 58, 237, 0.10);
+  --v2-tile-violet-fg: #7c3aed;
 
   /* Text */
   --text: #1d1d1f;
@@ -139,47 +172,78 @@
 
   --seg-thumb: #ffffff;
 
-  /* Motion curves and durations */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Motion curves and durations (v2.5 software-compositing ladder) */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --dur-press: 100ms;
-  --dur-fast: 130ms;
-  --dur: 180ms;
-  --dur-modal: 220ms;
-  --dur-toast: 280ms;
+  --dur-press: 80ms;
+  --dur-fast: 120ms;
+  --dur: 160ms;
+  --dur-modal: 200ms;
+  --dur-toast: 240ms;
 
   /* Layout */
-  --titlebar-h: 42px;
-  --logbar-h: 32px;
-  --sidebar-w: 248px;
-  --page-max: 632px;
+  --titlebar-h: 40px;
+  --logbar-h: 28px;
+  --sidebar-w: 224px;
+  --page-max: 780px;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --surface-0: #1b1c20;
-  --surface-canvas: #1d1e23;
-  --surface-sidebar-rail: #17181c;
-  --surface-sidebar: linear-gradient(180deg, rgba(40, 41, 48, 0.94) 0%, rgba(34, 35, 41, 0.92) 100%);
-  --surface-sidebar-border: rgba(255, 255, 255, 0.09);
-  --surface-sidebar-shadow: 0 6px 22px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --surface-chrome: linear-gradient(180deg, #212228 0%, #1c1d22 100%);
+  --surface-0: #1b1c21;
+  --surface-canvas: #1d1e24;
+  --surface-sidebar-rail: #17181d;
+  --surface-sidebar: #17181d;
+  --surface-sidebar-border: rgba(255, 255, 255, 0.08);
+  --surface-sidebar-shadow: none;
+  --surface-chrome: #18191e;
   --surface-statusbar: #18191e;
-  --surface-1: rgba(255, 255, 255, 0.048);
-  --surface-card-elevated: rgba(255, 255, 255, 0.075);
+  --surface-1: #23242b;
+  --surface-card-elevated: #2a2b34;
   --surface-2: rgba(42, 43, 50, 0.98);
   --surface-input: rgba(0, 0, 0, 0.28);
-  --surface-hover: rgba(255, 255, 255, 0.075);
-  --surface-active: rgba(255, 255, 255, 0.12);
+  --surface-hover: rgba(255, 255, 255, 0.068);
+  --surface-active: rgba(255, 255, 255, 0.11);
   --border: rgba(255, 255, 255, 0.085);
   --border-strong: rgba(255, 255, 255, 0.16);
   --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --scrim: rgba(0, 0, 0, 0.58);
   --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.18);
-  --shadow-overlay: 0 18px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-overlay: 0 20px 48px rgba(0, 0, 0, 0.54), 0 0 0 1px rgba(255, 255, 255, 0.09);
+
+  --v2-mica: var(--surface-sidebar);
+  --v2-raised: var(--surface-1);
+  --v2-card: var(--surface-card-elevated, var(--surface-2));
+  --v2-card-border: var(--border);
+  --v2-track: rgba(255, 255, 255, 0.14);
+  --v2-nav-active: var(--accent-soft);
+  --v2-nav-active-fg: var(--accent-soft-text);
+  --v2-commit-bg: color-mix(in srgb, var(--accent) 14%, transparent);
+  --v2-commit-border: color-mix(in srgb, var(--accent) 32%, transparent);
+  --v2-info-border: color-mix(in srgb, var(--accent) 34%, transparent);
+  --v2-bar-ok: var(--status-running);
+  --v2-bar-purple: #bf5af2;
+  --v2-switch-on: var(--accent);
+  --v2-knob: #e2e5ec;
+  --v2-disp-bezel: #0f1014;
+  --v2-disp-rim: #434754;
+  --v2-stand-top: #262932;
+  --v2-stand-mid: #3a3e4b;
+  --v2-stand-bot: #474c5b;
+  --v2-stand-rim: #5d6375;
+  --v2-tile-indigo-bg: rgba(99, 102, 241, 0.16);
+  --v2-tile-indigo-fg: #a5b4fc;
+  --v2-tile-sky-bg: rgba(56, 189, 248, 0.15);
+  --v2-tile-sky-fg: #7dd3fc;
+  --v2-tile-amber-bg: rgba(251, 191, 36, 0.16);
+  --v2-tile-amber-fg: #fcd34d;
+  --v2-tile-slate-bg: rgba(148, 163, 184, 0.14);
+  --v2-tile-slate-fg: #cbd5e1;
+  --v2-tile-violet-bg: rgba(167, 139, 250, 0.16);
+  --v2-tile-violet-fg: #c4b5fd;
 
   --text: #f5f5f7;
   --text-2: #c2c2ca;
@@ -211,6 +275,12 @@
   --notice-border: rgba(255, 214, 10, 0.28);
 
   --seg-thumb: #555760;
+}
+
+:root[data-inactive="true"] *,
+:root[data-inactive="true"] *::before,
+:root[data-inactive="true"] *::after {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

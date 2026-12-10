@@ -23,6 +23,19 @@ import (
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+func (a *App) stopGuestTools() {
+	a.mu.Lock()
+	gt := a.guestTools
+	a.guestTools = nil
+	a.mu.Unlock()
+	if gt != nil {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = gt.Close(shutCtx)
+		cancel()
+	}
+	a.disconnectAllGuestToolsActivity(nil)
+}
+
 func (a *App) lockGuestToolsVM(name string) func() {
 	entry, _ := a.guestToolsConfigLocks.LoadOrStore(strings.ToLower(name), &sync.Mutex{})
 	mu := entry.(*sync.Mutex)
@@ -349,11 +362,14 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 				return
 			}
 			st := srv.Status(d.Name, 15*time.Second)
-			d.GuestToolsConnected = st.Connected
-			d.GuestToolsMountMode = st.MountMode
-			d.GuestToolsDropAccessDenied = st.DropMountDenied
-			d.GuestToolsSleepActive = st.SleepActive
-			d.GuestToolsAgentVersion = st.AgentVersion
+			if a.isActiveGuestToolsServer(srv) {
+				d.GuestToolsConnected = st.Connected
+				a.observeGuestToolsActivityFrom(srv, vmKey(d.Name), d.Name, st.Connected)
+				d.GuestToolsMountMode = st.MountMode
+				d.GuestToolsDropAccessDenied = st.DropMountDenied
+				d.GuestToolsSleepActive = st.SleepActive
+				d.GuestToolsAgentVersion = st.AgentVersion
+			}
 		}
 	}
 }

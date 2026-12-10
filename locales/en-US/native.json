@@ -227,7 +227,9 @@
   },
   "runtime.bundled_legacy_graphics": {
     "message": "Legacy graphics compatibility mode (included with {provider})",
-    "$params": ["provider"]
+    "$params": [
+      "provider"
+    ]
   },
   "runtime.activated": {
     "message": "Active runtime switched to: {commit}",
@@ -1069,7 +1071,9 @@
   "err.clone.registry_busy": "Wait for the other VM operation to finish and try again",
   "err.clone.disk_running": {
     "message": "Stop “{name}” before cloning the disk it is using",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.snapshot.vm_running": {
     "message": "Stop “{name}” before creating, restoring or deleting a restore point",
@@ -1189,43 +1193,63 @@
   "tray.state.remote_control": "AI controlling",
   "err.computer_use.phase_denied": {
     "message": "Access to VM {name} during a protected phase was denied",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.computer_use.user_takeover": {
     "message": "User input detected in VM {name}; external control paused",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.computer_use.session_paused": {
     "message": "Automation on VM {name} is paused; resume before sending input",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "confirm.phase.title": {
     "message": "Allow plugin access during {phase}",
-    "$params": ["phase"]
+    "$params": [
+      "phase"
+    ]
   },
   "confirm.phase.message": {
     "message": "VM {name} is in the {phase} phase. Allowing grants screenshot and keyboard/mouse control",
-    "$params": ["name", "phase"]
+    "$params": [
+      "name",
+      "phase"
+    ]
   },
   "confirm.phase.allow": "Allow",
   "confirm.phase.deny": "Deny",
   "confirm.mirror.title": "Confirm custom download mirror",
   "confirm.mirror.message": {
     "message": "Allow downloading SHA-256 verified local OCR assets from custom HTTPS origin {origin}",
-    "$params": ["origin"]
+    "$params": [
+      "origin"
+    ]
   },
   "confirm.mirror.allow": "Allow download",
   "agent.session.banner": {
     "message": "AI controlling · {plugin}",
-    "$params": ["plugin"]
+    "$params": [
+      "plugin"
+    ]
   },
   "agent.session.phase_banner": {
     "message": "AI controlling ({phase} authorized)",
-    "$params": ["phase"]
+    "$params": [
+      "phase"
+    ]
   },
   "agent.session.phase_banner_timer": {
     "message": "AI controlling ({phase} authorized · {minutes}m left)",
-    "$params": ["phase", "minutes"]
+    "$params": [
+      "phase",
+      "minutes"
+    ]
   },
   "agent.session.paused_manual": "Paused; waiting to resume",
   "agent.session.paused_by_user": "Paused; VM input unlocked — click Resume to continue",
@@ -1234,7 +1258,9 @@
   "agent.session.takeover_manual": "Manual input detected; paused (click Resume)",
   "agent.session.takeover_countdown": {
     "message": "User takeover active ({seconds}s)",
-    "$params": ["seconds"]
+    "$params": [
+      "seconds"
+    ]
   },
   "agent.session.pause": "Pause",
   "agent.session.resume": "Resume",
@@ -1249,7 +1275,10 @@
   "agent.session.step_paused": "Paused",
   "agent.session.step_numbered": {
     "message": "Step {num} · {name}",
-    "$params": ["num", "name"]
+    "$params": [
+      "num",
+      "name"
+    ]
   },
   "agent.session.stage.preflight": "Preflight check",
   "agent.session.stage.boot_recovery": "Boot into Recovery",
@@ -1263,5 +1292,10 @@
   "agent.session.stage.account": "Create local account",
   "agent.session.stage.guest_tools": "Install Guest Tools",
   "agent.session.stage.desktop": "Verify desktop",
-  "agent.session.stage.completed": "Completed"
+  "agent.session.stage.completed": "Completed",
+  "err.create_plan.unsupported_driver": "Create plan is not supported for driver {driver}",
+  "err.create_plan.invalid_source": "Unsupported installation source: {source}",
+  "err.create_plan.invalid_version": "Unsupported macOS version: {version}",
+  "err.vm_activity.invalid_key": "Invalid VM reference: {vm_key}",
+  "err.vm_activity.invalid_limit": "Activity query limit out of range: {limit}"
 }

@@ -35,7 +35,7 @@ export const Tip: React.FC<TipProps> = ({ label, shortcut, side = 'bottom', disa
   )
 }
 
-type ButtonVariant = 'secondary' | 'primary' | 'danger' | 'ghost'
+type ButtonVariant = 'secondary' | 'primary' | 'soft' | 'soft-outline' | 'danger' | 'danger-outline' | 'ghost'
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant

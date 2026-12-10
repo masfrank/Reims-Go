@@ -1,0 +1,423 @@
+/* Redesign v2.5 — VM Workbench, Studio Display Mockup & Non-Modal Right Inspector */
+@layer base {
+
+.scroll:has(.vm-workbench) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.vm-workbench {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-canvas);
+}
+
+.vm-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 26px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  container-type: inline-size;
+  container-name: stage;
+}
+
+.vm-stage-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.vm-stage-title-group {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.vm-stage-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  overflow: hidden;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vm-stage-icon-btn svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vm-stage-name {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: var(--heading-tracking);
+  color: var(--text);
+}
+
+.vm-stage-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: var(--surface-active);
+  color: var(--text-2);
+}
+
+.vm-stage-pill.is-running {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.vm-stage-pill.is-suspended,
+.vm-stage-pill.is-busy {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.vm-stage-pill.is-broken {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.vm-stage-uptime {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.vm-stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.vm-insp-toggle-btn { display: none; }
+.vm-insp-toggle-btn.is-visible { display: inline-grid; }
+
+/* ── Height-Adaptive Studio Display Hero ────────────────────────────── */
+.vm-stage-ambient {
+  width: 100%;
+  flex: 1 1 240px;
+  min-height: 216px;
+  padding: 6px 8px 4px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(123, 108, 230, 0.09) 0%, rgba(123, 108, 230, 0) 70%);
+  container-type: size;
+  container-name: hero;
+}
+
+.vm-stage-preview-wrap {
+  position: relative;
+  width: min(100cqw, 676px, calc((100cqh - 46px) * 1.5686));
+  min-width: 240px;
+  display: flex;
+  justify-content: center;
+}
+
+.vm-display-unit {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.vm-display-chassis {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10.2;
+  padding: 9px;
+  border-radius: 14px;
+  background: var(--v2-disp-bezel);
+  border: 1.5px solid var(--v2-disp-rim);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+  display: flex;
+}
+
+.vm-display-camera {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #303440;
+}
+
+.vm-display-chassis .vm-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  border: none;
+  box-shadow: none;
+}
+
+.vm-canvas-hover-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  height: 34px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(26, 27, 32, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.vm-canvas-hover-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.vm-canvas-hover-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.vm-display-stand-neck {
+  width: 74px;
+  height: 24px;
+  background: var(--v2-stand-mid);
+  border-inline: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.vm-display-stand-chin {
+  width: 100%;
+  height: 7px;
+  background: var(--v2-stand-top);
+}
+
+.vm-display-stand-foot {
+  width: 148px;
+  height: 5px;
+  border-radius: 3px 3px 2px 2px;
+  background: var(--v2-stand-bot);
+  border-top: 1px solid var(--v2-stand-rim);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+}
+
+/* ── 4-Tile Metric Cards Grid & Main Stage Connection Card ──────────── */
+.vm-metrics {
+  width: 100%;
+  max-width: 760px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--metric-cols, 4), minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vm-metric-card {
+  min-width: 0;
+  min-height: 72px;
+  padding: 10px 12px 9px;
+  border-radius: var(--r-lg);
+  background: var(--v2-card);
+  border: 1px solid var(--v2-card-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.vm-metric-card.is-interactive {
+  cursor: pointer;
+}
+
+.vm-metric-card.is-interactive:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.vm-metric-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vm-metric-icon {
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.vm-metric-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vm-metric-mid {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vm-metric-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vm-metric-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vm-metric-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--v2-track);
+  overflow: hidden;
+  display: block;
+}
+
+.vm-metric-bar[data-idle="true"] {
+  background: transparent;
+}
+
+.vm-metric-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.vm-stage-conn {
+  width: 100%;
+  max-width: 760px;
+  flex-shrink: 0;
+}
+
+.vm-shortcut-foot {
+  width: 100%;
+  max-width: 760px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.vm-shortcut-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vm-shortcut-kbd {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface-active);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+}
+
+.vm-shortcut-sep {
+  opacity: 0.5;
+}
+
+@container stage (max-width: 599px) {
+  .vm-stage-uptime { display: none; }
+}
+
+@container stage (max-width: 559px) {
+  .vm-metrics[data-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.icon-custom-popover {
+  position: fixed;
+  z-index: 60;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-overlay);
+}
+
+}

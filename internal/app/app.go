@@ -197,6 +197,11 @@ type App struct {
 	// Read-only VM runtime telemetry snapshots (vm_monitor.go / computer_use_host.go).
 	telemetryMu sync.Mutex
 	vmTelemetry map[string]*vmTelemetryState
+
+	// Per-session structured VM activity timeline (activity_store.go).
+	activityMu       sync.Mutex
+	activity         *vmActivityStore
+	activityEmitHook func(string)
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as

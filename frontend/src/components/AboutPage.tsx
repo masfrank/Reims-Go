@@ -35,12 +35,13 @@ interface Props {
   onInstallUpdate: () => void
   onCopy?: (text: string) => void
   onError: (title: string, e: unknown) => void
+  embedded?: boolean
 }
 
 /** About page: version and updates, project links and community channels. */
 export const AboutPage: React.FC<Props> = ({
   locale, appVersion, appUpdateChannel, onAppUpdateChannel, appUpdate, onAppUpdate, updatePhase, updateTask, installing,
-  onDownloadUpdate, onCancelUpdate, onInstallUpdate, onCopy, onError,
+  onDownloadUpdate, onCancelUpdate, onInstallUpdate, onCopy, onError, embedded = false,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
@@ -184,17 +185,20 @@ export const AboutPage: React.FC<Props> = ({
   }
 
   return (
-    <div className="page about-page">
-      <header className="about-hero">
+    <div className={embedded ? 'about-embedded v2-about-page' : 'page about-page v2-about-page'}>
+      <header className="about-hero v2-about-hero">
         <BrandMark className="about-hero-mark" />
         <div className="about-hero-text">
-          <h1>Reims-Go</h1>
+          <div className="v2-about-title-row">
+            <h1>Reims-Go</h1>
+            {version && <span className="badge rg-p-badge mono v2-about-ver-pill">{version}</span>}
+          </div>
           <p>{tr('aboutTagline')}</p>
         </div>
       </header>
 
       <section className="section">
-        <div className="list">
+        <div className="list v2-about-list">
           <div className="row">
             <div className="row-main">
               <div className="row-title">
@@ -243,7 +247,7 @@ export const AboutPage: React.FC<Props> = ({
 
       <section className="section">
         <div className="section-title">{tr('aboutCommunity')}</div>
-        <div className="list">
+        <div className="list v2-about-list">
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('helpWebsite')}</div>

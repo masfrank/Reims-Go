@@ -3,15 +3,16 @@
 import {app} from '../models';
 import {opencore} from '../models';
 import {reims} from '../models';
-import {plugin} from '../models';
+import {market} from '../models';
 import {version} from '../models';
 import {driver} from '../models';
+import {plugin} from '../models';
+import {netproxy} from '../models';
 import {guesttools} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
 import {dataroot} from '../models';
-import {netproxy} from '../models';
 
 export function AddVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
 
@@ -25,7 +26,7 @@ export function AttachGuestTools(arg1:string):Promise<void>;
 
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
 
-export function BrowsePluginMarket(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<plugin.MarketBrowseResult>;
+export function BrowsePluginMarket(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<market.MarketBrowseResult>;
 
 export function CanOpenQQGroup():Promise<boolean>;
 
@@ -69,13 +70,15 @@ export function DisablePlugin(arg1:string):Promise<void>;
 
 export function DiscardSuspend(arg1:string,arg2:string):Promise<void>;
 
+export function DownloadARMImage():Promise<string>;
+
 export function DownloadAndAttachOnlineRecovery(arg1:string,arg2:string):Promise<string>;
 
 export function DownloadAppUpdate():Promise<string>;
 
-export function DownloadInstaller(arg1:string):Promise<string>;
+export function DownloadAutoInstallOCR(arg1:string,arg2:string):Promise<Record<string, any>>;
 
-export function DownloadARMImage():Promise<string>;
+export function DownloadInstaller(arg1:string):Promise<string>;
 
 export function EjectInstaller(arg1:string,arg2:string):Promise<void>;
 
@@ -94,6 +97,12 @@ export function ForceQuitApp():Promise<void>;
 export function GenerateVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
+
+export function GetAutoInstallDiagnosticSummary(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
+
+export function GetAutoInstallStatus(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
+
+export function GetCreatePlan(arg1:app.CreatePlanRequest):Promise<reims.CreatePlan>;
 
 export function GetDefenderExclusionCommand():Promise<string>;
 
@@ -116,6 +125,8 @@ export function GetState():Promise<app.AppState>;
 export function GetStorageBreakdown():Promise<app.StorageBreakdown>;
 
 export function GetTasks():Promise<Array<app.Task>>;
+
+export function GetVMActivity(arg1:app.VMActivityQuery):Promise<Array<app.VMActivityEvent>>;
 
 export function GetVMAffinity(arg1:string,arg2:string):Promise<app.VMAffinityStatus>;
 
@@ -171,6 +182,8 @@ export function InvokePluginCommand(arg1:string,arg2:string,arg3:Record<string, 
 
 export function LinkPluginDev(arg1:string):Promise<plugin.PluginInfo>;
 
+export function ListAutoInstallers(arg1:string):Promise<Array<app.AutoInstallerProviderView>>;
+
 export function ListDrivers():Promise<Array<driver.DriverSummary>>;
 
 export function ListInstallers():Promise<Array<installer.Cached>>;
@@ -186,6 +199,8 @@ export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
 export function ListSnapshots(arg1:string,arg2:string):Promise<Array<driver.DiskSnapshot>>;
 
 export function MigrateDataRoot(arg1:string):Promise<void>;
+
+export function OpenDataRootFolder():Promise<void>;
 
 export function OpenProcessorScheduling():Promise<void>;
 
@@ -211,13 +226,19 @@ export function OptimizeVMDisk(arg1:string,arg2:string):Promise<driver.DiskCompa
 
 export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
-export function PeekPluginMarket(arg1:string,arg2:string):Promise<plugin.MarketBrowseResult>;
+export function PauseAgentSession(arg1:string,arg2:string):Promise<void>;
+
+export function PeekPluginMarket(arg1:string,arg2:string):Promise<market.MarketBrowseResult>;
 
 export function PickDirectory(arg1:string):Promise<string>;
 
 export function PickFile(arg1:string,arg2:string):Promise<string>;
 
 export function PluginAssetHandler():Promise<http.Handler>;
+
+export function PreflightAutoInstall(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Record<string, any>>;
+
+export function PrepareVMProvision(arg1:string,arg2:app.ProvisionRequest):Promise<void>;
 
 export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
 
@@ -237,39 +258,17 @@ export function RequestClose():Promise<void>;
 
 export function ResizeVMDisk(arg1:string,arg2:string,arg3:string):Promise<driver.DiskResizeResult>;
 
-export function ResolveElevationRequest(arg1:string,arg2:boolean):Promise<void>;
-
 export function ResolveConfirmRequest(arg1:string,arg2:boolean,arg3:number,arg4:boolean):Promise<void>;
 
-export function PauseAgentSession(arg1:string,arg2:string):Promise<void>;
-
-export function ResumeAgentSession(arg1:string,arg2:string):Promise<void>;
-
-export function StopAgentSession(arg1:string,arg2:string):Promise<void>;
-
-export function SetAgentTakeoverPauseSec(arg1:number):Promise<void>;
-
-export function ListAutoInstallers(arg1:string):Promise<Array<any>>;
-
-export function PreflightAutoInstall(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Record<string,any>>;
-
-export function StartAutoInstall(arg1:Record<string,any>):Promise<Record<string,any>>;
-
-export function GetAutoInstallStatus(arg1:string,arg2:string,arg3:string):Promise<Record<string,any>>;
-
-export function ResumeAutoInstall(arg1:string,arg2:string,arg3:string):Promise<Record<string,any>>;
-
-export function StopAutoInstall(arg1:string,arg2:string,arg3:string):Promise<void>;
-
-export function GetAutoInstallDiagnosticSummary(arg1:string,arg2:string,arg3:string):Promise<Record<string,any>>;
-
-export function DownloadAutoInstallOCR(arg1:string,arg2:string):Promise<Record<string,any>>;
-
-export function PrepareVMProvision(arg1:string,arg2:any):Promise<void>;
+export function ResolveElevationRequest(arg1:string,arg2:boolean):Promise<void>;
 
 export function RestartVM(arg1:string,arg2:string):Promise<void>;
 
 export function RestoreSnapshot(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function ResumeAgentSession(arg1:string,arg2:string):Promise<void>;
+
+export function ResumeAutoInstall(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
 
 export function ResumeVM(arg1:string,arg2:string):Promise<void>;
 
@@ -280,6 +279,8 @@ export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<voi
 export function ScanInstalledPlugin(arg1:string):Promise<plugin.ScanReport>;
 
 export function SetActiveTheme(arg1:string,arg2:string):Promise<void>;
+
+export function SetAgentTakeoverPauseSec(arg1:number):Promise<void>;
 
 export function SetAppUpdateChannel(arg1:string):Promise<void>;
 
@@ -325,13 +326,19 @@ export function SetVMSharedFolderMode(arg1:string,arg2:string,arg3:string):Promi
 
 export function SetVMTimezone(arg1:string,arg2:string,arg3:string):Promise<app.VMTimezoneStatus>;
 
+export function StartAutoInstall(arg1:app.AutoInstallStartRequest):Promise<Record<string, any>>;
+
 export function StartVM(arg1:string,arg2:string):Promise<void>;
+
+export function StopAgentSession(arg1:string,arg2:string):Promise<void>;
+
+export function StopAutoInstall(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function StopVM(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function SuggestDataRoots():Promise<Array<app.DataRootChoice>>;
 
-export function SuggestLanguagePack():Promise<plugin.MarketCatalogItem>;
+export function SuggestLanguagePack():Promise<market.MarketCatalogItem>;
 
 export function SuspendVM(arg1:string,arg2:string):Promise<void>;
 

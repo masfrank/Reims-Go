@@ -17,11 +17,6 @@ const SKIP_DIRS = new Set(['.git', '.debug', 'node_modules', 'dist', 'build', 'w
 // ceiling, and entries must be removed once the file is split below MAX_LINES.
 const OVERSIZE_FILES = {
   'frontend/scripts/test-auto-resolution.mjs': 785,
-  'frontend/src/App.tsx': 1739,
-  'frontend/src/components/AppSettingsPage.tsx': 1267,
-  'frontend/src/components/CreateWizard.tsx': 1207,
-  'frontend/src/components/PluginsPage.tsx': 1002,
-  'frontend/src/components/SettingsModal.tsx': 1040,
   'frontend/src/styles/app.css': 2145,
   'scripts/ci/pr-review.mjs': 959,
 }

@@ -611,18 +611,13 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	driverID := fs.String("driver", defaultCreateDriver(), "Guest VM driver ID")
 	ipsw := fs.String("ipsw", "", "Local Apple macOS restore image (Apple Virtualization only)")
 	dir := fs.String("dir", "", "Custom VM directory")
-	macos := fs.String("macos", "tahoe", "macOS version (e.g. tahoe)")
 	cpus := fs.Int("cpus", 8, "vCPU count")
 	mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
 	diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
 	disk := fs.String("disk", "", "Existing disk image or Windows raw partition path")
-	diskMode := fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)")
-	diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 	gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
-	capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
-	logs := fs.Bool("logs", true, "Keep graphics and serial logs")
-	guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
+	macFlags := registerMacOSCreateFlags(fs, loc)
 	stambhaFlags := registerStambhaVMFlags(fs, disk)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -652,7 +647,10 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
+		if strings.TrimSpace(*macFlags.defaults) != "" {
+			return fmt.Errorf("--defaults is only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+		}
+		if strings.TrimSpace(*macFlags.diskMode) != "" || strings.TrimSpace(*macFlags.diskCache) != "" {
 			return fmt.Errorf("--disk-mode and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
 		}
 		if drv.ID() != driver.BuiltinStambhaDriverID && strings.TrimSpace(*disk) != "" {
@@ -689,7 +687,7 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		}
 		return nil
 	}
-	return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, Disk: *disk, DiskMode: *diskMode, DiskCache: *diskCache, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, viaWindow)
+	return createMacOSVM(ctx, cfg, loc, macFlags.options(fs, name, *dir, *cpus, *mem, *diskSize, *disk, *gpu), *start, viaWindow)
 }
 
 func vmSet(ctx context.Context, cfg *config.Config, args []string) error {

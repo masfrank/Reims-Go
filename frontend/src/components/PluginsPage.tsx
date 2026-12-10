@@ -1,22 +1,23 @@
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
-  AlertTriangle, CheckCircle2, ExternalLink, FolderOpen, PackagePlus, Palette,
-  RefreshCw, Settings2, ShieldAlert, Sparkles, Trash2,
+  AlertTriangle, Blocks, ChevronRight, ExternalLink, FolderOpen, PackagePlus, Palette,
+  RefreshCw, Settings2, ShieldAlert, ShieldCheck, Trash2,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
-import { I18nKey, locText, t } from '../i18n'
+import { I18nKey, locText, parseAppError, t } from '../i18n'
 import {
   ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions, ScanReport, ViewContribution,
 } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
-import { ConfirmDialog, Modal } from '../ui/dialog'
+import { Modal } from '../ui/dialog'
+import { ActionMenu } from '../ui/menu'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
+import { PluginDialogs } from './PluginDialogs'
 import { PluginMarket } from './PluginMarket'
-import { PluginPanelFrame } from './PluginPanelFrame'
 import { PluginAppIcon, PluginApprovalBody, PluginSearchInput, PluginTrustBadge } from './PluginParts'
-import { SchemaForm } from './SchemaForm'
 
 // Search only earns its space once the list is long enough to scan.
 const SEARCH_THRESHOLD = 12
@@ -74,8 +75,12 @@ export const PluginsPage: React.FC<Props> = ({
 
   // Static risk scan of a .zip, shown before it is installed
   const [scanModal, setScanModal] = useState<{ archivePath: string; report: ScanReport } | null>(null)
-  // Scan verdicts of installed plugins by id, filled when their permission tooltip opens
-  const [scanVerdicts, setScanVerdicts] = useState<Record<string, string>>({})
+  // Permissions & capabilities inspection modal for an installed plugin
+  const [permTarget, setPermTarget] = useState<PluginInfo | null>(null)
+  const [permReport, setPermReport] = useState<ScanReport | null>(null)
+  const [permLoading, setPermLoading] = useState(false)
+  const [permError, setPermError] = useState('')
+  const permTargetIDRef = useRef('')
   const [scanBusy, setScanBusy] = useState(false)
 
   // Mount the market (and touch the network) only after its tab is opened.
@@ -88,16 +93,12 @@ export const PluginsPage: React.FC<Props> = ({
   const [schemeName, setSchemeName] = useState('')
   const [seedAccent, setSeedAccent] = useState('#007aff')
   const [seedSurface, setSeedSurface] = useState('')
+  const [builtinExpanded, setBuiltinExpanded] = useState(false)
 
   const reload = async () => {
     try {
-      const [list, ui, th] = await Promise.all([
-        api.ListPlugins(),
-        api.GetPluginUIContributions(),
-        api.GetActiveTheme(),
-      ])
+      const [list, ui, th] = await Promise.all([api.ListPlugins(), api.GetPluginUIContributions(), api.GetActiveTheme()])
       setPlugins(list ?? [])
-      setScanVerdicts({})
       setContribs(ui)
       setActiveTheme(th)
       return { ui, th }
@@ -246,15 +247,27 @@ export const PluginsPage: React.FC<Props> = ({
     }
   }
 
-  const loadScanVerdict = async (p: PluginInfo) => {
-    if (scanVerdicts[p.id]) return
-    let verdict = tr('pluginFailScan')
-    try {
-      verdict = locText((await api.ScanInstalledPlugin(p.id)).headline, locale, verdict)
-    } catch (e) {
-      console.warn('[plugins] ScanInstalledPlugin failed:', p.id, e)
-    }
-    setScanVerdicts((current) => ({ ...current, [p.id]: verdict }))
+  const openPermDialog = (p: PluginInfo) => {
+    permTargetIDRef.current = p.id
+    setPermTarget(p)
+    setPermReport(null)
+    setPermError('')
+    setPermLoading(true)
+    void api.ScanInstalledPlugin(p.id)
+      .then((rep) => { if (permTargetIDRef.current === p.id) setPermReport(rep) })
+      .catch((e) => {
+        console.warn('[plugins] ScanInstalledPlugin failed:', p.id, e)
+        if (permTargetIDRef.current === p.id) setPermError(parseAppError(e).summary || tr('pluginFailScan'))
+      })
+      .finally(() => { if (permTargetIDRef.current === p.id) setPermLoading(false) })
+  }
+
+  const closePermDialog = () => {
+    permTargetIDRef.current = ''
+    setPermTarget(null)
+    setPermReport(null)
+    setPermError('')
+    setPermLoading(false)
   }
 
   const linkDevDir = async () => {
@@ -379,19 +392,6 @@ export const PluginsPage: React.FC<Props> = ({
     : []
   const presetSchemes = activeTheme?.theme?.schemes ?? []
   const customSchemes = (activeTheme?.custom_schemes ?? []).filter((s) => s.theme_id === activeTheme?.theme_id)
-  const activeCount = useMemo(() => plugins.filter((p) => p.state === 'active').length, [plugins])
-
-  const activeThemeObj = themes.find((th) => th.id === (activeTheme?.theme_id || 'builtin.theme.default')) ?? themes[0]
-  const activeSchemeSeeds = useMemo(() => {
-    const base = { ...(activeTheme?.theme?.seeds ?? {}) }
-    if (activeTheme?.active_scheme) {
-      const custom = customSchemes.find((s) => s.id === activeTheme.active_scheme)
-      const preset = presetSchemes.find((s) => s.id === activeTheme.active_scheme)
-      if (custom?.seeds) return { ...base, ...custom.seeds }
-      if (preset?.seeds) return { ...base, ...preset.seeds }
-    }
-    return base
-  }, [activeTheme, customSchemes, presetSchemes])
 
   // The switch already says on/off, so only surface states that need attention.
   const stateBadge = (p: PluginInfo) => {
@@ -409,48 +409,52 @@ export const PluginsPage: React.FC<Props> = ({
     const fault = p.error || p.degraded_reason
     const alert = fault || (p.needs_approval && highPerms.length > 0 ? tr('pluginHighRiskNotice') : '')
 
+    const canConfigure = hasAppSettings(p) || settingsPanelsOf(p.id).length > 0
+    const hasSecondaryActions = canConfigure || p.removable
+
+    const title = locText(p.name, locale, p.id)
+    const rawHref = (p.homepage || '').trim()
+    const href = /^https:\/\//i.test(rawHref) ? rawHref : ''
+
     return (
       <div className={`row plugin-row${p.enabled ? ' is-enabled' : ''}`} key={p.id}>
         <PluginAppIcon plugin={p} size="md" />
         <div className="row-main">
           <div className="row-title">
-            {(() => {
-              const title = locText(p.name, locale, p.id)
-              const rawHref = (p.homepage || '').trim()
-              const href = /^https:\/\//i.test(rawHref) ? rawHref : ''
-              return href ? (
-                <a
-                  className="plugin-row-name plugin-title-link"
-                  href={href}
-                  title={href}
-                  onClick={(ev) => {
-                    ev.preventDefault()
-                    void api.OpenURL(href).catch((err) => onError(tr('failGeneric'), err))
-                  }}
-                >
-                  {title}
-                </a>
-              ) : (
-                <span className="plugin-row-name">{title}</span>
-              )
-            })()}
+            {href ? (
+              <a
+                className="plugin-row-name plugin-title-link"
+                href={href}
+                title={href}
+                onClick={(ev) => {
+                  ev.preventDefault()
+                  void api.OpenURL(href).catch((err) => onError(tr('failGeneric'), err))
+                }}
+              >
+                {title}
+              </a>
+            ) : (
+              <span className="plugin-row-name">{title}</span>
+            )}
             {stateBadge(p)}
           </div>
           {desc && <div className="row-sub plugin-row-desc" title={desc}>{desc}</div>}
           {!isBuiltin && (
             <div className="row-sub plugin-row-meta">
               <PluginTrustBadge locale={locale} trust={p.trust} publisher={p.publisher} />
+              <span className="plugin-meta-sep" aria-hidden="true">·</span>
               <span className="mono">v{p.version}</span>
-              <Tip
-                label={[
-                  tr('pluginPermissionsLabel', { list: perms.map((x) => x.name).join(', ') || '—' }),
-                  scanVerdicts[p.id],
-                ].filter(Boolean).join('\n')}
+              <span className="plugin-meta-sep" aria-hidden="true">·</span>
+              <button
+                type="button"
+                className={`plugin-perm-btn${highPerms.length > 0 ? ' is-high' : ''}`}
+                onClick={() => openPermDialog(p)}
               >
-                <span tabIndex={0} onPointerEnter={() => void loadScanVerdict(p)} onFocus={() => void loadScanVerdict(p)}>
-                  {tr('pluginPermCount', { count: perms.length })}
-                </span>
-              </Tip>
+                {highPerms.length > 0
+                  ? <ShieldAlert size={12} aria-hidden="true" />
+                  : <ShieldCheck size={12} aria-hidden="true" />}
+                <span>{tr('pluginPermCount', { count: perms.length })}</span>
+              </button>
             </div>
           )}
           {alert && (
@@ -467,16 +471,25 @@ export const PluginsPage: React.FC<Props> = ({
           )}
         </div>
         <div className="row-right">
-          {(hasAppSettings(p) || settingsPanelsOf(p.id).length > 0) && (
-            <IconButton label={tr('pluginSettings')} icon={<Settings2 size={15} />} onClick={() => void openPluginSettings(p)} />
-          )}
-          {p.removable && (
-            <IconButton
-              disabled={p.in_use || busyID === p.id}
-              label={p.in_use ? tr('pluginInUse') : tr('pluginRemove')}
-              icon={<Trash2 size={15} />}
-              onClick={() => setRemoveTarget(p)}
-            />
+          {hasSecondaryActions && (
+            <ActionMenu locale={locale} label={tr('more')} small>
+              {canConfigure && (
+                <Menu.Item className="menu-item rg-p-menu-item" onSelect={() => void openPluginSettings(p)}>
+                  <Settings2 size={14} aria-hidden="true" />
+                  <span>{tr('pluginSettings')}</span>
+                </Menu.Item>
+              )}
+              {p.removable && (
+                <Menu.Item
+                  className="menu-item rg-p-menu-item danger"
+                  disabled={p.in_use || busyID === p.id}
+                  onSelect={() => setRemoveTarget(p)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>{p.in_use ? tr('pluginInUse') : tr('pluginRemove')}</span>
+                </Menu.Item>
+              )}
+            </ActionMenu>
           )}
           {p.system ? (
             // Locked on: a disabled switch keeps the column aligned; the
@@ -499,126 +512,15 @@ export const PluginsPage: React.FC<Props> = ({
     )
   }
 
-  const renderScanReportBody = (report: ScanReport) => {
-    const hard = report.hard_findings ?? []
-    const caps = report.capabilities ?? []
-    const pending = report.pending_findings ?? []
-    const execs = report.executables ?? []
-    return (
-      <div className="stack-3">
-        <div className={`notice ${report.hard_blocked ? 'notice-error' : report.needs_approval ? 'notice-warn' : 'notice-ok'}`}>
-          <span className="notice-main">
-            {report.hard_blocked
-              ? <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
-              : report.needs_approval
-                ? <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
-                : <CheckCircle2 size={15} className="notice-icon" aria-hidden="true" />}
-            <span>{locText(report.headline, locale, report.hard_blocked ? 'Blocked' : 'Passed')}</span>
-          </span>
-        </div>
-
-        {report.native_exec_notice && locText(report.native_exec_notice, locale, '') && (
-          <div className="notice notice-warn">
-            <span className="notice-main">
-              <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
-              <span>{locText(report.native_exec_notice, locale, '')}</span>
-            </span>
-          </div>
-        )}
-
-        {hard.length > 0 && (
-          <div className="plugin-scan-section">
-            <div className="plugin-scan-section-title is-danger">{tr('pluginScanHardSection')}</div>
-            <div className="list">
-              {hard.map((f, idx) => (
-                <div className="row" key={`${f.check}-${idx}`}>
-                  <div className="row-main">
-                    <div className="row-title">
-                      <span className="badge rg-p-badge badge-danger">{f.check}</span>
-                      {f.target && <span className="mono">{f.target}</span>}
-                    </div>
-                    <div className="row-sub">{locText(f.localized, locale, f.message)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {caps.length > 0 && (
-          <div className="plugin-scan-section">
-            <div className="plugin-scan-section-title">{tr('pluginScanCapabilitiesSection')}</div>
-            <div className="list">
-              {caps.map((c) => (
-                <div className="row" key={c.id}>
-                  <div className="row-main">
-                    <div className="row-title">
-                      <span className={`badge rg-p-badge${c.level === 'high' ? ' badge-warn' : ''}`}>{c.level.toUpperCase()}</span>
-                      <span>{locText(c.title, locale, c.id)}</span>
-                      <span className="mono muted" style={{ fontSize: 'var(--fs-11)' }}>{c.id}</span>
-                    </div>
-                    <div className="row-sub">{locText(c.summary, locale, '')}</div>
-                    {(c.examples?.length ?? 0) > 0 && (
-                      <div className="plugin-scan-examples mono">
-                        {c.examples!.map((ex, i) => <div key={i}>· {ex}</div>)}
-                        {(c.extra_count ?? 0) > 0 && (
-                          <div className="muted">· {tr('pluginScanMoreItems', { count: c.extra_count! })}</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {(pending.length > 0 || execs.length > 0) && (
-          <div className="plugin-scan-section">
-            <div className="plugin-scan-section-title">{tr('pluginScanAdvisoriesSection')}</div>
-            <div className="list">
-              {pending.map((f, idx) => (
-                <div className="row" key={`pend-${f.check}-${idx}`}>
-                  <div className="row-main">
-                    <div className="row-title">
-                      <span className="badge rg-p-badge">{f.check}</span>
-                      {f.target && <span className="mono">{f.target}</span>}
-                    </div>
-                    <div className="row-sub">{locText(f.localized, locale, f.message)}</div>
-                  </div>
-                </div>
-              ))}
-              {execs.map((ex) => (
-                <div className="row" key={ex.path}>
-                  <div className="row-main">
-                    <div className="row-title">
-                      <span className={`badge rg-p-badge${ex.declared ? '' : ' badge-danger'}`}>{ex.declared ? 'EXE' : 'UNLISTED'}</span>
-                      <span className="mono">{ex.path}</span>
-                    </div>
-                    <div className="row-sub mono selectable">SHA-256: {ex.sha256}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  const showThemeHero = themes.length > 1 && !q
+  const showThemeHero = themes.length > 0 && !q
   const showSearch = plugins.length > SEARCH_THRESHOLD
   const noMatches = !loading && !!q && filteredBuiltins.length === 0 && filteredExternal.length === 0
-
-  const previewAccent = activeSchemeSeeds.accent || 'var(--accent)'
-  const previewSurface = activeSchemeSeeds.surface || 'var(--surface-canvas)'
 
   return (
     <div className="page plugins-page">
       <header className="page-head">
         <div className="page-title plugins-page-title">
           <h1>{tr('sidebarPlugins')}</h1>
-          {!loading && <span>{tr('pluginActiveCount', { active: activeCount, total: plugins.length })}</span>}
         </div>
         <div className="actions">
           {activeTab === 'installed' && showSearch && (
@@ -628,47 +530,45 @@ export const PluginsPage: React.FC<Props> = ({
               placeholder={tr('pluginSearchPlaceholder')}
             />
           )}
+          <Segmented
+            label={tr('sidebarPlugins')}
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'installed', label: tr('pluginTabInstalled') },
+              { value: 'market', label: tr('pluginTabMarket') },
+            ]}
+          />
+          <Button variant="secondary" disabled={scanBusy} icon={<PackagePlus size={14} aria-hidden="true" />} onClick={importLocalZip}>
+            {tr('pluginImportBtn')}
+          </Button>
           <IconButton
             label={activeTab === 'market' ? tr('pluginMarketRefresh') : tr('refresh')}
-            icon={<RefreshCw size={16} className={(activeTab === 'market' ? marketBusy : reloading) ? 'spin' : undefined} />}
+            icon={<RefreshCw size={15} className={(activeTab === 'market' ? marketBusy : reloading) ? 'spin' : undefined} />}
             disabled={activeTab === 'market' ? marketBusy : reloading}
             onClick={() => activeTab === 'market' ? setMarketRefresh((n) => n + 1) : void manualReload()}
           />
-          <IconButton label={tr('pluginLinkDevBtn')} icon={<FolderOpen size={16} />} onClick={linkDevDir} />
-          <Button
-            icon={<ExternalLink size={14} aria-hidden="true" />}
-            onClick={() => void api.OpenURL(PLUGIN_MARKET_SUBMIT_URL).catch((e) => onError(tr('failGeneric'), e))}
-          >
-            {tr('pluginSubmitBtn')}
-          </Button>
-          <Button variant="primary" disabled={scanBusy} icon={<PackagePlus size={14} aria-hidden="true" />} onClick={importLocalZip}>
-            {tr('pluginImportBtn')}
-          </Button>
+          <ActionMenu locale={locale} label={tr('more')}>
+            <Menu.Item className="menu-item rg-p-menu-item" onSelect={() => void linkDevDir()}>
+              <FolderOpen size={14} aria-hidden="true" />
+              <span>{tr('pluginLinkDevBtn')}</span>
+            </Menu.Item>
+            <Menu.Item
+              className="menu-item rg-p-menu-item"
+              onSelect={() => void api.OpenURL(PLUGIN_MARKET_SUBMIT_URL).catch((e) => onError(tr('failGeneric'), e))}
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              <span>{tr('pluginSubmitBtn')}</span>
+            </Menu.Item>
+          </ActionMenu>
         </div>
       </header>
-
-      <div className="plugins-switch">
-        <Segmented
-          label={tr('sidebarPlugins')}
-          value={activeTab}
-          onChange={setActiveTab}
-          options={[
-            { value: 'installed', label: tr('pluginTabInstalled') },
-            { value: 'market', label: tr('pluginTabMarket') },
-          ]}
-        />
-      </div>
 
       {marketOpened && (
         <div hidden={activeTab !== 'market'}>
           <PluginMarket
-            locale={locale}
-            safeMode={safeMode}
-            installed={plugins}
-            refreshSignal={marketRefresh}
-            onBusyChange={setMarketBusy}
-            onChanged={onMarketChanged}
-            onError={onError}
+            locale={locale} safeMode={safeMode} installed={plugins} refreshSignal={marketRefresh}
+            onBusyChange={setMarketBusy} onChanged={onMarketChanged} onError={onError}
           />
         </div>
       )}
@@ -676,40 +576,11 @@ export const PluginsPage: React.FC<Props> = ({
       {activeTab === 'installed' && (
         <>
           {showThemeHero && (
-        <section className="section">
-          <div className="section-title">{tr('pluginThemeSection')}</div>
-          <div className="theme-hero-card">
-            <div className="theme-mini-preview" style={{ background: previewSurface }} aria-hidden="true">
-              <div className="theme-mini-chrome">
-                <span className="theme-mini-dot" />
-                <span className="theme-mini-dot" />
-                <span className="theme-mini-dot" />
-              </div>
-              <div className="theme-mini-body">
-                <div className="theme-mini-sidebar">
-                  <span className="theme-mini-pill" style={{ background: previewAccent }} />
-                  <span className="theme-mini-line" />
-                  <span className="theme-mini-line short" />
-                </div>
-                <div className="theme-mini-main">
-                  <div className="theme-mini-bar" />
-                  <div className="theme-mini-cta" style={{ background: previewAccent }} />
-                </div>
-              </div>
-            </div>
-            <div className="theme-hero-info">
-              <div className="theme-hero-top">
-                <div>
-                  <div className="theme-hero-kicker">
-                    <Sparkles size={12} aria-hidden="true" />
-                    {tr('pluginActiveTheme')}
-                  </div>
-                  <div className="theme-hero-title">
-                    {activeThemeObj ? locText(activeThemeObj.name, locale, activeThemeObj.id) : tr('pluginSchemeDefault')}
-                  </div>
-                  <div className="row-sub">
-                    {safeMode ? tr('pluginThemeSafeModeHint') : tr('pluginThemeHint')}
-                  </div>
+            <div className="plugin-theme-row-card">
+              <div className="plugin-theme-row-top">
+                <div className="plugin-theme-row-left">
+                  <span className="tile-badge tile-badge-lg is-violet" aria-hidden="true"><Palette size={17} /></span>
+                  <div className="plugin-theme-row-title">{tr('pluginThemeSection')}</div>
                 </div>
                 <div className="hstack">
                   <PopupSelect
@@ -723,32 +594,25 @@ export const PluginsPage: React.FC<Props> = ({
                     onChange={(id) => { if (!safeMode) void selectTheme(id) }}
                   />
                   {activeTheme && activeTheme.theme_id !== 'builtin.theme.default' && (
-                    <Button icon={<Palette size={14} aria-hidden="true" />} onClick={() => setSchemeEditorOpen(true)}>
+                    <Button variant="secondary" icon={<Palette size={13} aria-hidden="true" />} onClick={() => setSchemeEditorOpen(true)}>
                       {tr('pluginNewScheme')}
                     </Button>
                   )}
                 </div>
               </div>
 
-              {activeTheme && activeTheme.theme_id !== 'builtin.theme.default' ? (
+              {activeTheme && activeTheme.theme_id !== 'builtin.theme.default' && (
                 <div className="theme-scheme-strip">
                   <span className="muted" style={{ fontSize: 'var(--fs-12)' }}>{tr('pluginColorSchemes')}</span>
                   <div className="theme-scheme-chips" role="radiogroup" aria-label={tr('pluginColorSchemes')}>
                     <button
-                      type="button"
-                      role="radio"
-                      aria-checked={!activeTheme.active_scheme}
+                      type="button" role="radio" aria-checked={!activeTheme.active_scheme}
                       className={`plugin-pill${!activeTheme.active_scheme ? ' is-active' : ''}`}
                       onClick={() => void selectTheme(activeTheme.theme_id, '')}
-                    >
-                      {tr('pluginSchemeDefault')}
-                    </button>
+                    >{tr('pluginSchemeDefault')}</button>
                     {presetSchemes.map((s) => (
                       <button
-                        key={s.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={activeTheme.active_scheme === s.id}
+                        key={s.id} type="button" role="radio" aria-checked={activeTheme.active_scheme === s.id}
                         className={`plugin-pill${activeTheme.active_scheme === s.id ? ' is-active' : ''}`}
                         onClick={() => void selectTheme(activeTheme.theme_id, s.id)}
                       >
@@ -759,9 +623,7 @@ export const PluginsPage: React.FC<Props> = ({
                     {customSchemes.map((s) => (
                       <span className="hstack" style={{ gap: 2 }} key={s.id}>
                         <button
-                          type="button"
-                          role="radio"
-                          aria-checked={activeTheme.active_scheme === s.id}
+                          type="button" role="radio" aria-checked={activeTheme.active_scheme === s.id}
                           className={`plugin-pill${activeTheme.active_scheme === s.id ? ' is-active' : ''}`}
                           onClick={() => void selectTheme(activeTheme.theme_id, s.id)}
                         >
@@ -773,227 +635,110 @@ export const PluginsPage: React.FC<Props> = ({
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div className="row-sub">{tr('pluginThemeEmptyHint')}</div>
               )}
             </div>
-          </div>
-        </section>
-      )}
-
-      {noMatches && <div className="plugins-empty">{tr('pluginSearchEmpty')}</div>}
-
-      {filteredExternal.length > 0 && (
-        <section className="section">
-          <div className="section-title">
-            <span>{tr('pluginExternalSection')}</span>
-            <span className="section-count">{filteredExternal.length}</span>
-          </div>
-          <div className="list">{filteredExternal.map(renderRow)}</div>
-        </section>
-      )}
-
-      {(loading || filteredBuiltins.length > 0) && (
-        <section className="section">
-          <div className="section-title">
-            <span>{tr('pluginBuiltinSection')}</span>
-            {!loading && <span className="section-count">{filteredBuiltins.length}</span>}
-          </div>
-          {loading ? (
-            <div className="skeleton-list" role="status" aria-label={tr('sidebarPlugins')}>
-              {[0, 1, 2].map((i) => (
-                <div className="skeleton-row" key={i} aria-hidden="true">
-                  <div className="skeleton-stack">
-                    <div className="skeleton-bar w-title" />
-                    <div className="skeleton-bar w-sub" />
-                  </div>
-                  <div className="skeleton-bar w-btn" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="list">{filteredBuiltins.map(renderRow)}</div>
           )}
-        </section>
-      )}
 
-      <div className="rg-slot-anchor" data-rg-slot="settings.plugin" />
+          {noMatches && <div className="plugins-empty">{tr('pluginSearchEmpty')}</div>}
+
+          {filteredExternal.length > 0 && (
+            <section className="section">
+              <div className="section-title"><span>{tr('pluginExternalSection')}</span></div>
+              <div className="list">{filteredExternal.map(renderRow)}</div>
+            </section>
+          )}
+
+          {(loading || filteredBuiltins.length > 0) && (() => {
+            const showBuiltins = builtinExpanded || q.length > 0
+            return (
+              <div className="plugin-builtin-fold">
+                <button type="button" className="plugin-builtin-fold-head" aria-expanded={showBuiltins} onClick={() => setBuiltinExpanded((v) => !v)}>
+                  <span className="plugin-theme-row-left">
+                    <span className="tile-badge tile-badge-lg is-slate" aria-hidden="true"><Blocks size={17} /></span>
+                    <span className="plugin-theme-row-title">{tr('pluginBuiltinSection')}</span>
+                    {!loading && <span className="row-sub">{filteredBuiltins.length}</span>}
+                  </span>
+                  <ChevronRight size={14} className={`muted health-chev${showBuiltins ? ' is-open' : ''}`} aria-hidden="true" />
+                </button>
+                {showBuiltins && (
+                  <div className="plugin-builtin-fold-body">
+                    {loading ? (
+                      <div className="skeleton-list" role="status" aria-label={tr('sidebarPlugins')}>
+                        {[0, 1, 2].map((i) => (
+                          <div className="skeleton-row" key={i} aria-hidden="true">
+                            <div className="skeleton-stack"><div className="skeleton-bar w-title" /><div className="skeleton-bar w-sub" /></div>
+                            <div className="skeleton-bar w-btn" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="list plugin-builtin-inner-list">{filteredBuiltins.map(renderRow)}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+
+          <div className="rg-slot-anchor" data-rg-slot="settings.plugin" />
         </>
       )}
 
-      {scanModal && (
-        <Modal
-          title={tr('pluginScanArchiveTitle')}
-          subtitle={scanModal.report.plugin_id ? `${locText(scanModal.report.name, locale, scanModal.report.plugin_id)} · v${scanModal.report.version || '—'}` : scanModal.archivePath}
-          closeLabel={tr('close')}
-          onClose={() => { if (!scanBusy) setScanModal(null) }}
-        >
-          <div className="dialog-body">
-            {renderScanReportBody(scanModal.report)}
-          </div>
-          <div className="dialog-foot">
-            <span className="muted mono" style={{ fontSize: 'var(--fs-11)' }}>
-              {scanModal.report.tier ? `${scanModal.report.tier} · ${scanModal.report.trust || 'community'}` : ''}
-            </span>
-            <span className="hstack">
-              <Button variant="ghost" disabled={scanBusy} onClick={() => setScanModal(null)}>{tr('cancel')}</Button>
-              <Button
-                variant="primary"
-                disabled={scanBusy || scanModal.report.hard_blocked}
-                onClick={() => void confirmInstallScannedArchive()}
-              >
-                {scanModal.report.hard_blocked ? tr('pluginScanBlockedBtn') : tr('pluginScanInstallConfirm')}
-              </Button>
-            </span>
-          </div>
-        </Modal>
-      )}
+      <PluginDialogs
+        locale={locale} appearance={appearance} assetToken={contribs?.asset_token ?? ''}
+        scanModal={scanModal} scanBusy={scanBusy}
+        onCloseScan={() => setScanModal(null)} onConfirmScanInstall={() => void confirmInstallScannedArchive()}
+        approveTarget={approveTarget} approveReport={approveReport} approveChecked={approveChecked}
+        onApproveChecked={setApproveChecked} onCloseApprove={closeApprove} onConfirmApprove={() => void confirmApprove()}
+        settingsTarget={settingsTarget} settingsRuntimeWarning={settingsRuntimeWarning}
+        hasAppSettings={hasAppSettings} settingsValues={settingsValues}
+        settingsPanels={settingsTarget ? settingsPanelsOf(settingsTarget.id) : []}
+        onSaveSettings={(patch) => void savePluginSettings(patch)} onCloseSettings={() => setSettingsTarget(null)}
+        onOpenView={onOpenView} onNavigate={onNavigate}
+        disableTarget={disableTarget} onCloseDisable={() => setDisableTarget(null)}
+        onConfirmDisable={(target) => { setDisableTarget(null); void togglePlugin(target, false, true) }}
+        removeTarget={removeTarget} onCloseRemove={() => setRemoveTarget(null)}
+        onConfirmRemove={(target) => { setRemoveTarget(null); void removePlugin(target) }}
+        deleteSchemeTarget={deleteSchemeTarget} onCloseDeleteScheme={() => setDeleteSchemeTarget(null)}
+        onConfirmDeleteScheme={(target) => { setDeleteSchemeTarget(null); void deleteScheme(target.id) }}
+        schemeEditorOpen={schemeEditorOpen} schemeName={schemeName} seedAccent={seedAccent} seedSurface={seedSurface}
+        onSchemeName={setSchemeName} onSeedAccent={setSeedAccent} onSeedSurface={setSeedSurface}
+        onCloseSchemeEditor={() => setSchemeEditorOpen(false)} onSaveScheme={() => void saveScheme()}
+      />
 
-      {approveTarget && (
+      {permTarget && (
         <Modal
-          title={tr('pluginApproveTitle')}
-          subtitle={locText(approveTarget.name, locale, approveTarget.id)}
+          title={tr('pluginScanCapabilitiesSection')}
+          subtitle={`${locText(permTarget.name, locale, permTarget.id)} · v${permTarget.version}`}
           closeLabel={tr('close')}
-          onClose={closeApprove}
+          onClose={closePermDialog}
         >
           <div className="dialog-body">
-            <PluginApprovalBody locale={locale} plugin={approveTarget} report={approveReport} />
-            <label className="choice">
-              <input type="checkbox" checked={approveChecked} onChange={(e) => setApproveChecked(e.target.checked)} />
-              <span>{tr('pluginApproveCheckbox')}</span>
-            </label>
-          </div>
-          <div className="dialog-foot">
-            <span />
-            <span className="hstack">
-              <Button variant="ghost" onClick={closeApprove}>{tr('cancel')}</Button>
-              <Button variant="primary" disabled={!approveChecked} onClick={() => void confirmApprove()}>
-                {tr('pluginApproveConfirm')}
-              </Button>
-            </span>
-          </div>
-        </Modal>
-      )}
-
-      {settingsTarget && (
-        <Modal
-          title={locText(settingsTarget.name, locale, settingsTarget.id)}
-          subtitle={tr('pluginGlobalSettings')}
-          closeLabel={tr('close')}
-          onClose={() => setSettingsTarget(null)}
-        >
-          <div className="dialog-body">
-            {settingsRuntimeWarning && (
-              <div className="notice notice-warn">
-                <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
-                <span>{settingsRuntimeWarning}</span>
+            {permError && (
+              <div className="notice notice-error" role="alert">
+                <span className="notice-main">
+                  <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
+                  <span className="notice-text">
+                    <span className="notice-title">{tr('pluginFailScan')}</span>
+                    {permError !== tr('pluginFailScan') && <span className="notice-sub">{permError}</span>}
+                  </span>
+                </span>
+                <Button variant="ghost" onClick={() => openPermDialog(permTarget)}>{tr('refresh')}</Button>
               </div>
             )}
-            {hasAppSettings(settingsTarget) && (
-              <SchemaForm
-                locale={locale}
-                schema={settingsTarget.settings!}
-                values={settingsValues}
-                scopeFilter="app"
-                onChange={(_, patch) => void savePluginSettings(patch)}
-              />
+            {permReport?.headline && (
+              <div className={`notice ${permReport.hard_blocked ? 'notice-error' : permReport.needs_approval ? 'notice-warn' : 'notice-ok'}`}>
+                <span className="notice-main">
+                  <span>{locText(permReport.headline, locale, '')}</span>
+                </span>
+              </div>
             )}
-            {settingsPanelsOf(settingsTarget.id).map((panel) => (
-              <PluginPanelFrame
-                key={panel.id}
-                locale={locale}
-                panel={panel}
-                assetToken={contribs!.asset_token!}
-                appearance={appearance}
-                // Both lead out of this dialog, so it must not stay on top.
-                onOpenView={onOpenView && ((view, vm) => { setSettingsTarget(null); onOpenView(view, vm) })}
-                onNavigate={onNavigate && ((target) => { setSettingsTarget(null); onNavigate(target) })}
-              />
-            ))}
+            <PluginApprovalBody locale={locale} plugin={permTarget} report={permReport} />
+            {permLoading && <div className="row-sub muted">…</div>}
           </div>
           <div className="dialog-foot">
-            <span />
-            <Button variant="primary" onClick={() => setSettingsTarget(null)}>{tr('pluginDone')}</Button>
-          </div>
-        </Modal>
-      )}
-
-      {disableTarget && (
-        <ConfirmDialog
-          title={tr('pluginDisableInUseTitle')}
-          description={tr('pluginDisableInUseBody')}
-          cancelLabel={tr('cancel')}
-          confirmLabel={tr('pluginDisable')}
-          onCancel={() => setDisableTarget(null)}
-          onConfirm={() => {
-            const target = disableTarget
-            setDisableTarget(null)
-            void togglePlugin(target, false, true)
-          }}
-        >
-          <div className="row-sub">{locText(disableTarget.name, locale, disableTarget.id)}</div>
-        </ConfirmDialog>
-      )}
-
-      {removeTarget && (
-        <ConfirmDialog
-          title={tr('pluginRemove')}
-          description={locText(removeTarget.name, locale, removeTarget.id)}
-          cancelLabel={tr('cancel')}
-          confirmLabel={tr('pluginRemove')}
-          onCancel={() => setRemoveTarget(null)}
-          onConfirm={() => {
-            const target = removeTarget
-            setRemoveTarget(null)
-            void removePlugin(target)
-          }}
-        >
-          <div className="row-sub mono">{removeTarget.id}@{removeTarget.version}</div>
-        </ConfirmDialog>
-      )}
-
-      {deleteSchemeTarget && (
-        <ConfirmDialog
-          title={tr('pluginDeleteScheme')}
-          description={deleteSchemeTarget.name}
-          cancelLabel={tr('cancel')}
-          confirmLabel={tr('pluginDeleteScheme')}
-          onCancel={() => setDeleteSchemeTarget(null)}
-          onConfirm={() => {
-            const target = deleteSchemeTarget
-            setDeleteSchemeTarget(null)
-            void deleteScheme(target.id)
-          }}
-        />
-      )}
-
-      {schemeEditorOpen && (
-        <Modal
-          title={tr('pluginSchemeModalTitle')}
-          closeLabel={tr('close')}
-          onClose={() => setSchemeEditorOpen(false)}
-        >
-          <div className="dialog-body">
-            <label className="field">
-              <span className="field-label">{tr('pluginSchemeName')}</span>
-              <input className="input rg-p-input" value={schemeName} onChange={(e) => setSchemeName(e.target.value)} placeholder={tr('pluginSchemePlaceholder')} />
-            </label>
-            <label className="hstack">
-              <span className="field-label">{tr('pluginAccentSeed')}</span>
-              <input type="color" value={seedAccent} onChange={(e) => setSeedAccent(e.target.value)} />
-              <span className="mono">{seedAccent}</span>
-            </label>
-            <label className="field">
-              <span className="field-label">{tr('pluginSurfaceSeed')}</span>
-              <input className="input rg-p-input mono" value={seedSurface} onChange={(e) => setSeedSurface(e.target.value)} placeholder="#1d1e23" />
-            </label>
-          </div>
-          <div className="dialog-foot">
-            <span />
-            <span className="hstack">
-              <Button variant="ghost" onClick={() => setSchemeEditorOpen(false)}>{tr('cancel')}</Button>
-              <Button variant="primary" disabled={!schemeName.trim()} onClick={() => void saveScheme()}>{tr('save')}</Button>
-            </span>
+            <span className="muted mono" style={{ fontSize: 'var(--fs-11)' }}>{permTarget.id}</span>
+            <Button variant="primary" onClick={closePermDialog}>{tr('pluginDone')}</Button>
           </div>
         </Modal>
       )}

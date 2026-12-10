@@ -1,0 +1,7 @@
+{
+  "group": "improvements",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "重构桌面端界面布局，新增虚拟机总览、全局命令面板（Ctrl+K）、工作台右侧非模态设置与活动时间线、两步建机向导、单列镜像列表，以及统一的建机默认计划与虚拟机活动事件接口。",
+  "en": "Redesigned the desktop interface with a VM overview grid, global command palette (Ctrl+K), non-modal workbench inspector and activity timeline, two-step creation wizard, single-column image catalog, and unified backend create-plan and VM activity APIs."
+}

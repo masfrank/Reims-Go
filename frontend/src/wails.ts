@@ -15,9 +15,9 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
+  ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, CreatePlan, CreatePlanRequest, DataRootChoice, DiagnosticsExportResult, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, RemoteRuntime,
-  ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
+  ScanReport, Task, VMActivityEvent, VMActivityQuery, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -155,6 +155,9 @@ export const api = {
   ApplyVMNetwork: boundGo.ApplyVMNetwork as (name: string, mode: string, uplink: string) => Promise<VMNetworkSettings>,
   InstallNpcap: boundGo.InstallNpcap as () => Promise<void>,
   GetState: boundGo.GetState as () => Promise<AppState>,
+  GetCreatePlan: boundGo.GetCreatePlan as (req: CreatePlanRequest) => Promise<CreatePlan>,
+  GetVMActivity: boundGo.GetVMActivity as (query: VMActivityQuery) => Promise<VMActivityEvent[]>,
+  OpenDataRootFolder: boundGo.OpenDataRootFolder as () => Promise<void>,
   GetTasks: boundGo.GetTasks as () => Promise<Task[]>,
   GetVMAffinity: boundGo.GetVMAffinity as (driverID: string, name: string) => Promise<VMAffinityStatus>,
   SetVMAffinity: boundGo.SetVMAffinity as (driverID: string, name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
@@ -241,6 +244,7 @@ export const events = {
   onStateChanged: (cb: () => void) => eventsOn('reims:state-changed', cb),
   onApplicationMenuCommand: (cb: (token: number) => void) => eventsOn('reims:application-menu-command', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
+  onVMActivity: (cb: (payload: { vm_key: string }) => void) => eventsOn('reims:vm-activity', cb),
   onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),

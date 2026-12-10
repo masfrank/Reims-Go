@@ -179,53 +179,43 @@ export const HostDNSRows: React.FC<RowsProps> = ({ locale, detail, running, busy
 
   return (
     <>
-      <div className="conn-row">
-        <div className="conn-main">
-          <span className="conn-title">{tr('guestToolsHostDNS')}</span>
+      <div className="insp-row has-sep">
+        <div className="insp-dns-head">
+          <span className="insp-field-label">{tr('guestToolsHostDNS')}</span>
           {dnsStatus}
         </div>
-        <div className="conn-ctrl">
-          <Switch
-            label={tr('guestToolsHostDNS')}
-            checked={dnsEnabled}
-            disabled={busy || locked || hostDNSBusy || hostDNS === null || (dnsEnabled && (dnsActive || dnsStale))}
-            onChange={(checked) => void handleToggleHostDNS(checked)}
-          />
-        </div>
+        <Switch
+          label={tr('guestToolsHostDNS')}
+          checked={dnsEnabled}
+          disabled={busy || locked || hostDNSBusy || hostDNS === null || (dnsEnabled && (dnsActive || dnsStale))}
+          onChange={(checked) => void handleToggleHostDNS(checked)}
+        />
       </div>
       {showApplySub && (
-        <div className="conn-row conn-sub">
-          <div className="conn-main">
-            <span className="conn-meta">
-              {tr(!toolsAttached ? 'hostDNSAttachHint' : dnsStale ? 'hostDNSStaleHint' : 'hostDNSApplyHint')}
-            </span>
-          </div>
+        <div className="insp-field-block has-sep insp-dns-sub">
+          <span className="insp-field-hint">
+            {tr(!toolsAttached ? 'hostDNSAttachHint' : dnsStale ? 'hostDNSStaleHint' : 'hostDNSApplyHint')}
+          </span>
           {toolsAttached && (
-            <div className="conn-ctrl conn-ctrl-grow">
-              <div className="ssh-pill">
-                <code title={HOST_DNS_APPLY_CMD}>{HOST_DNS_APPLY_CMD}</code>
-                <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(HOST_DNS_APPLY_CMD)} />
-                {running && (
-                  <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(HOST_DNS_APPLY_CMD)} />
-                )}
-              </div>
+            <div className="ssh-pill">
+              <code title={HOST_DNS_APPLY_CMD}>{HOST_DNS_APPLY_CMD}</code>
+              <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(HOST_DNS_APPLY_CMD)} />
+              {running && (
+                <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(HOST_DNS_APPLY_CMD)} />
+              )}
             </div>
           )}
         </div>
       )}
       {showDisableSub && (
-        <div className="conn-row conn-sub">
-          <div className="conn-main">
-            <span className="conn-meta">{tr('hostDNSDisableCmdHint')}</span>
-          </div>
-          <div className="conn-ctrl conn-ctrl-grow">
-            <div className="ssh-pill">
-              <code title={disableCmd}>{disableCmd}</code>
-              <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(disableCmd)} />
-              {running && (
-                <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(disableCmd)} />
-              )}
-            </div>
+        <div className="insp-field-block has-sep insp-dns-sub">
+          <span className="insp-field-hint">{tr('hostDNSDisableCmdHint')}</span>
+          <div className="ssh-pill">
+            <code title={disableCmd}>{disableCmd}</code>
+            <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(disableCmd)} />
+            {running && (
+              <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(disableCmd)} />
+            )}
           </div>
         </div>
       )}

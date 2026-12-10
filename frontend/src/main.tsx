@@ -4,6 +4,12 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { applyCachedThemeTokensSync } from './lib/themeEngine'
 import './styles/app.css'
+import './styles/v2-shell.css'
+import './styles/v2-workbench.css'
+import './styles/v2-inspector.css'
+import './styles/v2-pages.css'
+import './styles/v2-wizard.css'
+import './styles/v2-images.css'
 import { events } from './wails'
 
 // Inline cached theme tokens before first paint to prevent FOUC.

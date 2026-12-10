@@ -227,7 +227,9 @@
   },
   "runtime.bundled_legacy_graphics": {
     "message": "旧版图形兼容模式（随 {provider} 提供）",
-    "$params": ["provider"]
+    "$params": [
+      "provider"
+    ]
   },
   "runtime.activated": {
     "message": "已切换激活运行时：{commit}",
@@ -1069,7 +1071,9 @@
   "err.clone.registry_busy": "等待其他虚拟机操作完成后再试",
   "err.clone.disk_running": {
     "message": "「{name}」正在使用此磁盘，停止该虚拟机后再派生副本",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.snapshot.vm_running": {
     "message": "请先停止「{name}」再创建、回滚或删除恢复点",
@@ -1189,43 +1193,63 @@
   "tray.state.remote_control": "AI 操作中",
   "err.computer_use.phase_denied": {
     "message": "已拒绝在受保护阶段访问虚拟机 {name}",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.computer_use.user_takeover": {
     "message": "检测到用户在虚拟机 {name} 中操作键鼠，已暂停外部输入",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "err.computer_use.session_paused": {
     "message": "虚拟机 {name} 的自动操作已暂停，恢复后再继续外部输入",
-    "$params": ["name"]
+    "$params": [
+      "name"
+    ]
   },
   "confirm.phase.title": {
     "message": "允许外部插件操作{phase}阶段",
-    "$params": ["phase"]
+    "$params": [
+      "phase"
+    ]
   },
   "confirm.phase.message": {
     "message": "虚拟机 {name} 当前处于{phase}阶段，授权后将允许该插件截屏与发送键鼠输入",
-    "$params": ["name", "phase"]
+    "$params": [
+      "name",
+      "phase"
+    ]
   },
   "confirm.phase.allow": "允许",
   "confirm.phase.deny": "拒绝",
   "confirm.mirror.title": "确认自定义下载镜像",
   "confirm.mirror.message": {
     "message": "允许从自定义 HTTPS 地址 {origin} 下载经 SHA-256 校验的本地 OCR 模型",
-    "$params": ["origin"]
+    "$params": [
+      "origin"
+    ]
   },
   "confirm.mirror.allow": "允许下载",
   "agent.session.banner": {
     "message": "AI 正在操作 · {plugin}",
-    "$params": ["plugin"]
+    "$params": [
+      "plugin"
+    ]
   },
   "agent.session.phase_banner": {
     "message": "AI 正在操作（{phase}已授权）",
-    "$params": ["phase"]
+    "$params": [
+      "phase"
+    ]
   },
   "agent.session.phase_banner_timer": {
     "message": "AI 正在操作（{phase}已授权 · 约 {minutes} 分钟）",
-    "$params": ["phase", "minutes"]
+    "$params": [
+      "phase",
+      "minutes"
+    ]
   },
   "agent.session.paused_manual": "已暂停，等待手动继续",
   "agent.session.paused_by_user": "已手动暂停，现在可操作画面，点继续恢复",
@@ -1234,7 +1258,9 @@
   "agent.session.takeover_manual": "检测到键鼠操作，已暂停（点击继续）",
   "agent.session.takeover_countdown": {
     "message": "用户接管中，{seconds} 秒后恢复",
-    "$params": ["seconds"]
+    "$params": [
+      "seconds"
+    ]
   },
   "agent.session.pause": "暂停",
   "agent.session.resume": "继续",
@@ -1249,7 +1275,10 @@
   "agent.session.step_paused": "已暂停",
   "agent.session.step_numbered": {
     "message": "步骤 {num} · {name}",
-    "$params": ["num", "name"]
+    "$params": [
+      "num",
+      "name"
+    ]
   },
   "agent.session.stage.preflight": "环境准备",
   "agent.session.stage.boot_recovery": "进入恢复环境",
@@ -1263,5 +1292,10 @@
   "agent.session.stage.account": "创建本地账户",
   "agent.session.stage.guest_tools": "安装 Guest Tools",
   "agent.session.stage.desktop": "进入桌面验证",
-  "agent.session.stage.completed": "已完成"
+  "agent.session.stage.completed": "已完成",
+  "err.create_plan.unsupported_driver": "当前驱动不支持建机默认计划：{driver}",
+  "err.create_plan.invalid_source": "不支持的安装来源：{source}",
+  "err.create_plan.invalid_version": "不支持的 macOS 版本：{version}",
+  "err.vm_activity.invalid_key": "无效的虚拟机引用：{vm_key}",
+  "err.vm_activity.invalid_limit": "活动查询条数超出允许范围：{limit}"
 }

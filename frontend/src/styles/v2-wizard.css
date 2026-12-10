@@ -1,0 +1,384 @@
+﻿/* Redesign v2.5 鈥?2-Step Create Wizard, Calm Ritual, Images/Installers, About & Setup */
+
+@layer base {
+  /* 鈹€鈹€ CreateWizard v2.5 (2-Step Flow) 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+  .dialog.v2-wizard-dialog {
+    width: min(620px, calc(100vw - 32px));
+    height: auto;
+    max-height: min(680px, calc(100vh - 64px));
+    background: var(--v2-card);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .v2-wiz-body {
+    padding: 18px 22px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .v2-wiz-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .v2-wiz-source-grid {
+    gap: 10px;
+  }
+
+  .v2-wiz-source-card {
+    padding: 14px;
+    border-radius: var(--r-lg);
+    background: var(--v2-raised);
+    border: 1px solid var(--v2-card-border);
+    box-shadow: none;
+    transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .v2-wiz-source-card:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+    transform: none;
+  }
+
+  .v2-wiz-source-card[data-selected] {
+    background: var(--v2-nav-active);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .v2-wiz-source-detail .sgroup {
+    margin: 0;
+  }
+
+  /* Step 2: Source summary pill */
+  .v2-wiz-source-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--r-lg);
+    background: var(--v2-raised);
+    border: 1px solid var(--v2-card-border);
+  }
+
+  .v2-wiz-source-pill.has-issue {
+    border-color: var(--danger-border);
+    background: var(--danger-soft);
+  }
+
+  .v2-wiz-source-pill-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .v2-wiz-pill-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    flex-shrink: 0;
+  }
+
+  .v2-wiz-source-pill-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .v2-wiz-source-pill-title {
+    font-size: var(--fs-14);
+    font-weight: var(--fw-strong);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v2-wiz-source-pill-sub {
+    font-size: var(--fs-12);
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Step 2: VM Name block */
+  .v2-wiz-name-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .v2-wiz-field-label {
+    font-size: var(--fs-12);
+    font-weight: var(--fw-strong);
+    color: var(--text-2);
+  }
+
+  .v2-wiz-name-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: var(--r-md);
+    background: var(--surface-input);
+    border: 1px solid var(--v2-card-border);
+    font-size: var(--fs-14);
+  }
+
+  .v2-wiz-name-input.is-invalid {
+    border-color: var(--danger);
+  }
+
+  .v2-wiz-field-error {
+    font-size: var(--fs-12);
+    color: var(--danger-text);
+  }
+
+  /* Step 2: Recommended Spec Summary Card */
+  .v2-wiz-spec-card {
+    border-radius: var(--r-lg);
+    background: var(--v2-raised);
+    border: 1px solid var(--v2-card-border);
+    overflow: hidden;
+  }
+
+  .v2-wiz-spec-card.has-issue {
+    border-color: var(--danger-border);
+  }
+
+  .v2-wiz-spec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px 10px;
+  }
+
+  .v2-wiz-spec-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .v2-wiz-spec-title {
+    font-size: var(--fs-13);
+    font-weight: var(--fw-strong);
+    color: var(--text);
+  }
+
+  .v2-wiz-custom-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--accent-soft-text);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-strong);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+  }
+
+  .v2-wiz-custom-toggle:hover {
+    background: var(--accent-soft);
+  }
+
+  .v2-wiz-chev {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .v2-wiz-chev.is-open {
+    transform: rotate(180deg);
+  }
+
+  .v2-wiz-pillars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 0 14px 13px;
+  }
+
+  @media (max-width: 560px) {
+    .v2-wiz-pillars {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .v2-wiz-pillar {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .v2-wiz-pillar-ic {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--v2-card);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    margin-top: 1px;
+  }
+
+  .v2-wiz-pillar-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .v2-wiz-pillar-label {
+    font-size: 11px;
+    font-weight: var(--fw-medium);
+    color: var(--text-3);
+  }
+
+  .v2-wiz-pillar-val {
+    font-size: 12.5px;
+    font-weight: var(--fw-strong);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .v2-wiz-spec-footnote {
+    padding: 9px 14px;
+    border-top: 1px solid var(--border);
+    font-size: var(--fs-12);
+    color: var(--text-3);
+    line-height: 1.45;
+  }
+
+  .v2-wiz-spec-issues {
+    margin: 0;
+    padding: 8px 14px 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .v2-wiz-custom-body {
+    padding: 14px;
+    border-top: 1px solid var(--border);
+    background: var(--v2-card);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Step 2: Collapsible Auto-install & Provisioning */
+  .v2-wiz-provision-card {
+    border-radius: var(--r-lg);
+    background: var(--v2-raised);
+    border: 1px solid var(--v2-card-border);
+    overflow: hidden;
+  }
+
+  .v2-wiz-provision-card.has-issue {
+    border-color: var(--danger-border);
+  }
+
+  .v2-wiz-provision-head {
+    width: 100%;
+    padding: 11px 14px;
+    border: none;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    text-align: start;
+    color: var(--text);
+    transition: background var(--dur-fast) var(--ease-out);
+  }
+
+  .v2-wiz-provision-head:hover {
+    background: var(--surface-hover);
+  }
+
+  .v2-wiz-provision-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .v2-wiz-provision-ic {
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .v2-wiz-provision-title {
+    font-size: var(--fs-13);
+    font-weight: var(--fw-strong);
+  }
+
+  .v2-wiz-provision-body {
+    border-top: 1px solid var(--border);
+    background: var(--v2-card);
+    padding: 4px 0;
+  }
+
+  .v2-wiz-issue-list {
+    margin: 0;
+    padding-inline-start: 16px;
+  }
+
+  .v2-wiz-status {
+    margin-top: 0;
+  }
+
+  .v2-wiz-foot {
+    padding: 12px 22px;
+    border-top: 1px solid var(--border);
+    background: var(--v2-card);
+  }
+
+  /* 鈹€鈹€ CreatingVMView v2.5 Calm Ritual Enhancements 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+  .v2-ritual-ring-arc {
+    transition: none;
+  }
+
+  .v2-ritual-ring-arc.is-done {
+    stroke: var(--v2-bar-ok);
+  }
+
+  .v2-ritual-ring-arc.is-pending {
+    opacity: 0.45;
+  }
+
+  .v2-ritual-aura-done {
+    background: radial-gradient(circle, rgba(40, 205, 65, 0.16) 0%, rgba(40, 205, 65, 0) 70%);
+  }
+
+  .v2-ritual-done-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 999px;
+    background: var(--ok-soft);
+    color: var(--ok-text);
+  }
+
+  .v2-ritual-pending-dots {
+    letter-spacing: 0.08em;
+    color: var(--text-3);
+  }
+
+}

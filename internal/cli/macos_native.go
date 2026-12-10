@@ -26,6 +26,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func defaultMacOSGuestLang(loc i18n.Locale) string { return opencore.DefaultGuestLang(loc) }
@@ -152,16 +153,189 @@ func createAppleVM(ctx context.Context, cfg *config.Config, id, name, dir, ipsw 
 	return err
 }
 
+type macOSCreateFlags struct {
+	macos     *string
+	diskMode  *string
+	diskCache *string
+	defaults  *string
+	capture   *bool
+	logs      *bool
+	guestLang *string
+}
+
+func registerMacOSCreateFlags(fs *flag.FlagSet, loc i18n.Locale) macOSCreateFlags {
+	return macOSCreateFlags{
+		macos:     fs.String("macos", "tahoe", "macOS version (e.g. tahoe)"),
+		diskMode:  fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)"),
+		diskCache: fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)"),
+		defaults:  fs.String("defaults", "", "Default configuration profile (recommended)"),
+		capture:   fs.Bool("capture", false, "Capture keyboard and mouse on window click"),
+		logs:      fs.Bool("logs", true, "Keep graphics and serial logs"),
+		guestLang: fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)"),
+	}
+}
+
+func (f macOSCreateFlags) options(fs *flag.FlagSet, name, dir string, cpus int, mem, diskSize, disk, gpu string) macOSCreateOptions {
+	explicit := make(map[string]bool)
+	if fs != nil {
+		fs.Visit(func(fl *flag.Flag) {
+			explicit[fl.Name] = true
+		})
+	}
+	return macOSCreateOptions{
+		Name:      name,
+		Dir:       dir,
+		MacOS:     *f.macos,
+		CPUs:      cpus,
+		Memory:    mem,
+		DiskSize:  diskSize,
+		Disk:      disk,
+		DiskMode:  *f.diskMode,
+		DiskCache: *f.diskCache,
+		GPU:       gpu,
+		Capture:   *f.capture,
+		Logs:      *f.logs,
+		GuestLang: *f.guestLang,
+		Defaults:  *f.defaults,
+		Explicit:  explicit,
+	}
+}
+
 // macOSCreateOptions is the CLI-neutral input to the native macOS create flow.
 type macOSCreateOptions struct {
-	Name, Dir, MacOS, Memory, DiskSize, Disk, DiskMode, DiskCache, GPU, GuestLang string
-	CPUs                                                                          int
-	Capture, Logs                                                                 bool
+	Name, Dir, MacOS, Memory, DiskSize, Disk, DiskMode, DiskCache, GPU, GuestLang, Defaults string
+	CPUs                                                                                    int
+	Capture, Logs                                                                           bool
+	Explicit                                                                                map[string]bool
+}
+
+func resolveMacOSCreateOpts(in macOSCreateOptions, rep host.Report, loc i18n.Locale, fixedModeSupported, captureSupported bool) (reims.CreateOpts, error) {
+	mode := strings.ToLower(strings.TrimSpace(in.Defaults))
+	if mode == "" {
+		capture := in.Capture
+		logs := in.Logs
+		return reims.CreateOpts{
+			Name:      in.Name,
+			Dir:       in.Dir,
+			MacOS:     in.MacOS,
+			CPUs:      in.CPUs,
+			Memory:    in.Memory,
+			DiskSize:  in.DiskSize,
+			Disk:      in.Disk,
+			DiskMode:  in.DiskMode,
+			DiskCache: in.DiskCache,
+			GPU:       in.GPU,
+			Capture:   &capture,
+			Logs:      &logs,
+			GuestLang: strings.TrimSpace(in.GuestLang),
+			Start:     false,
+		}, nil
+	}
+	if mode != "recommended" {
+		return reims.CreateOpts{}, fmt.Errorf("invalid --defaults value %q (supported: recommended)", in.Defaults)
+	}
+
+	sourceMode := "apple"
+	if strings.TrimSpace(in.Disk) != "" {
+		sourceMode = "disk"
+	}
+	macOSInput := ""
+	if in.Explicit["macos"] {
+		macOSInput = in.MacOS
+	}
+	plan, err := reims.BuildCreatePlan(reims.CreatePlanInput{
+		SourceMode:         sourceMode,
+		MacOSVersion:       macOSInput,
+		Host:               rep,
+		Locale:             loc,
+		FixedModeSupported: fixedModeSupported,
+		CaptureSupported:   captureSupported,
+	})
+	if err != nil {
+		return reims.CreateOpts{}, err
+	}
+
+	autoRes := plan.AutoResolution
+	borderless := plan.Borderless
+	audio := plan.Audio
+	network := plan.Network
+	logsVal := plan.Logs
+	var capturePtr *bool
+	if plan.Capture != nil {
+		v := *plan.Capture
+		capturePtr = &v
+	}
+
+	opts := reims.CreateOpts{
+		Name:           in.Name,
+		Dir:            in.Dir,
+		SourceMode:     plan.SourceMode,
+		MacOS:          plan.MacOSVersion,
+		CPUs:           plan.CPUs,
+		Memory:         plan.Memory,
+		DiskSize:       plan.DiskSize,
+		Disk:           in.Disk,
+		DiskMode:       in.DiskMode,
+		DiskCache:      in.DiskCache,
+		DiskController: plan.DiskController,
+		Graphics:       plan.Graphics,
+		GPU:            plan.GPU,
+		Resolution:     plan.Resolution,
+		AutoResolution: &autoRes,
+		Displays:       plan.Displays,
+		Borderless:     &borderless,
+		Capture:        capturePtr,
+		Audio:          &audio,
+		Network:        &network,
+		NetworkMode:    plan.NetworkMode,
+		SSHPort:        plan.SSHPort,
+		Logs:           &logsVal,
+		GuestLang:      plan.GuestLang,
+		Start:          false,
+	}
+	if in.Explicit["macos"] {
+		opts.MacOS = strings.TrimSpace(in.MacOS)
+	}
+	if in.Explicit["cpus"] {
+		opts.CPUs = in.CPUs
+	}
+	if in.Explicit["memory"] {
+		opts.Memory = in.Memory
+	}
+	if in.Explicit["disk-size"] {
+		opts.DiskSize = in.DiskSize
+	}
+	if in.Explicit["gpu"] {
+		opts.GPU = in.GPU
+	}
+	if in.Explicit["capture"] {
+		v := in.Capture
+		opts.Capture = &v
+	}
+	if in.Explicit["logs"] {
+		v := in.Logs
+		opts.Logs = &v
+	}
+	if in.Explicit["guest-lang"] {
+		opts.GuestLang = strings.TrimSpace(in.GuestLang)
+	}
+	return opts, nil
+}
+
+func persistCLIAutoResolution(createdDir string, opts reims.CreateOpts) error {
+	if opts.AutoResolution == nil || !*opts.AutoResolution || !vmstart.SupportsAutoResolution(opts.Graphics) {
+		return nil
+	}
+	_, err := vmstart.SaveVMAutoResolution(createdDir, true)
+	return err
 }
 
 func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in macOSCreateOptions, startAfterCreate, viaWindow bool) error {
 	if err := requireCLIMacOSEnabled(cfg, loc); err != nil {
 		return err
+	}
+	if mode := strings.ToLower(strings.TrimSpace(in.Defaults)); mode != "" && mode != "recommended" {
+		return fmt.Errorf("invalid --defaults value %q (supported: recommended)", in.Defaults)
 	}
 	prep, err := startprep.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	if err != nil {
@@ -176,7 +350,14 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 		}
 	}
 	client := prep.Client
-	opts := reims.CreateOpts{Name: in.Name, Dir: in.Dir, MacOS: in.MacOS, CPUs: in.CPUs, Memory: in.Memory, DiskSize: in.DiskSize, Disk: in.Disk, DiskMode: in.DiskMode, DiskCache: in.DiskCache, GPU: in.GPU, Capture: &in.Capture, Logs: &in.Logs, GuestLang: strings.TrimSpace(in.GuestLang), Start: false}
+	var rep host.Report
+	if strings.EqualFold(strings.TrimSpace(in.Defaults), "recommended") {
+		rep = host.Inspect(cfg.DataRoot)
+	}
+	opts, err := resolveMacOSCreateOpts(in, rep, loc, client.DisplayFixedMode, client.AllowsSetCapture())
+	if err != nil {
+		return err
+	}
 	existingVMs, err := client.List(ctx)
 	if err != nil {
 		return fmt.Errorf("check existing VMs before create: %w", err)
@@ -206,6 +387,9 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 	}
 	if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
 		return err
+	}
+	if err := persistCLIAutoResolution(createdDir, opts); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not save auto-resolution setting: %v\n", err)
 	}
 	if postSet, ok := reims.PostCreateSetOptsWithCapture(opts, client.AllowsSetCapture()); ok {
 		if err := client.Set(ctx, postSet, os.Stdout, os.Stderr); err != nil {

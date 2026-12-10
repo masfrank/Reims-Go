@@ -1,8 +1,8 @@
-import { AppWindow, Camera, Play } from 'lucide-react'
+import { AppWindow, Camera, Maximize2, Play } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { VMThumbnail } from '../../types'
-import { api } from '../../wails'
 import { Tip } from '../../ui/controls'
+import { api } from '../../wails'
 
 /**
  * Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
@@ -29,11 +29,9 @@ export function useVMThumbnail(driverID: string, name: string, running: boolean,
 }
 
 /**
- * The VM's own screen as its picture (as UTM and Parallels do): live while it
- * runs (click to bring its window forward; a camera button copies a
- * screenshot), the last frame dimmed while it is stopped (hover shows a start
- * button), and its macOS version artwork until a frame exists. Each new frame
- * fades in over the previous one.
+ * Studio Display hardware mockup (Redesign v2.5): machined aluminum rim, 9px
+ * black glass bezel, camera dot, 16:10 live/dimmed desktop canvas with subtle
+ * dark glass hover controls (Screenshot & Fullscreen), and tapered aluminum stand.
  */
 export const VMScreen: React.FC<{
   thumb: VMThumbnail | null
@@ -42,22 +40,31 @@ export const VMScreen: React.FC<{
   startLabel: string
   showLabel: string
   shotLabel: string
+  fullscreenLabel?: string
   onStart?: () => void
   onShow?: () => void
   onScreenshot?: () => void
-}> = ({ thumb, art, running, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
+  onFullscreen?: () => void
+}> = ({
+  thumb,
+  art,
+  running,
+  startLabel,
+  showLabel,
+  shotLabel,
+  fullscreenLabel,
+  onStart,
+  onShow,
+  onScreenshot,
+  onFullscreen,
+}) => {
   const prev = useRef<string>('')
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
   useEffect(() => { prev.current = shown }, [shown])
 
-  // The page's own buttons are the keyboard path; the screen is a pointer shortcut.
   const act = onShow ?? onStart
-  const overlay = onShow ? (
-    <span className="vm-screen-chip" aria-hidden="true"><AppWindow size={13} /> {showLabel}</span>
-  ) : onStart ? (
-    <span className="vm-screen-play" aria-hidden="true"><Play size={18} fill="currentColor" /></span>
-  ) : null
+  const hasHoverDock = running && (onScreenshot || onFullscreen)
 
   return (
     <div
@@ -65,27 +72,51 @@ export const VMScreen: React.FC<{
       onClick={act}
       title={onShow ? showLabel : onStart ? startLabel : undefined}
     >
-      <div
-        className={`vm-screen${running ? ' is-live' : ' is-idle'}`}
-        style={shown && under ? { backgroundImage: `url(${under})` } : undefined}
-      >
-        {shown ? <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} /> : art}
-        {running && <span className="vm-screen-live" aria-hidden="true" />}
-        {running && shown && onScreenshot && (
-          <Tip label={shotLabel} side="left">
-            <button
-              type="button"
-              className="vm-screen-shot"
-              aria-label={shotLabel}
-              onClick={(e) => { e.stopPropagation(); onScreenshot() }}
-            >
-              <Camera size={14} aria-hidden="true" />
-            </button>
-          </Tip>
-        )}
-        {overlay}
+      <div className="vm-display-chassis">
+        <span className="vm-display-camera" aria-hidden="true" />
+        <div
+          className={`vm-screen${running ? ' is-live' : ' is-idle'}`}
+          style={shown && under ? { backgroundImage: `url(${under})` } : undefined}
+        >
+          {shown ? <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} /> : art}
+
+          {!running && onStart && (
+            <span className="vm-screen-play" aria-hidden="true">
+              <Play size={18} fill="currentColor" />
+            </span>
+          )}
+
+          {running && onShow && !hasHoverDock && (
+            <span className="vm-screen-chip" aria-hidden="true">
+              <AppWindow size={13} /> {showLabel}
+            </span>
+          )}
+
+          {hasHoverDock && (
+            <div className="vm-canvas-hover-bar" onClick={(e) => e.stopPropagation()}>
+              {onScreenshot && (
+                <Tip label={shotLabel} side="top">
+                  <button type="button" className="vm-canvas-hover-btn" aria-label={shotLabel} onClick={onScreenshot}>
+                    <Camera size={13} aria-hidden="true" />
+                  </button>
+                </Tip>
+              )}
+              {onFullscreen && fullscreenLabel && (
+                <Tip label={fullscreenLabel} side="top">
+                  <button type="button" className="vm-canvas-hover-btn" aria-label={fullscreenLabel} onClick={onFullscreen}>
+                    <Maximize2 size={13} aria-hidden="true" />
+                  </button>
+                </Tip>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-      <div className="vm-display-stand" aria-hidden="true" />
+
+      <div className="vm-display-stand-neck" aria-hidden="true">
+        <span className="vm-display-stand-chin" />
+      </div>
+      <div className="vm-display-stand-foot" aria-hidden="true" />
     </div>
   )
 }

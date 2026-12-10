@@ -1,110 +1,118 @@
-import { Cpu, Globe, HardDrive, MemoryStick, Monitor, Network } from 'lucide-react'
+import { Cpu, HardDrive, MemoryStick, Monitor } from 'lucide-react'
 import React from 'react'
 import { I18nKey, t } from '../../i18n'
-import { controllerLabel, formatBytes, formatDiskUsage, formatMemory, graphicsLabel, parseMemoryGB, resolveGuestLang } from '../../lib/format'
+import {
+  controllerLabel,
+  formatBytes,
+  formatDiskUsage,
+  formatMemory,
+  graphicsLabel,
+  graphicsParts,
+  parseMemoryGB,
+} from '../../lib/format'
 import { HostReport, Locale, VMDetail, VMInfo, VMStats } from '../../types'
 import { Tip } from '../../ui/controls'
 
-const GUEST_FAMILY_LABEL: Record<string, string> = { macos: 'macOS', linux: 'Linux', windows: 'Windows', android: 'Android' }
-
-type Tone = '' | ' warn' | ' high'
-const meterTone = (pct: number, warn = 75, high = 90): Tone => (pct >= high ? ' high' : pct >= warn ? ' warn' : '')
 const clampPct = (v: number) => Math.min(100, Math.max(0, v))
 
-interface Spec {
-  key: string
-  /** Shown only in the wide, single-column layout. */
-  label: string
+export type MetricField = 'cpu' | 'mem' | 'disk' | 'gfx'
+
+interface MetricCardItem {
+  key: MetricField
   icon: React.ReactNode
+  label: string
   value: string
+  secondary?: string
   tip: string
-  /** Cells in the first row reserve a meter slot so the row keeps its height. */
-  meter?: { pct: number; tone: Tone; idle: boolean }
+  pct?: number
+  idle: boolean
 }
 
 interface Props {
   locale: Locale
   running: boolean
   detail: VMDetail | null
-  /** Non-macOS VMs: the cross-driver model. */
   vmInfo?: VMInfo | null
   isMacOSDriver: boolean
   guestFamily: string
   host: HostReport
   stats: VMStats | null
+  onInspectField?: (field: MetricField) => void
 }
 
-// Summary presents each fact once in user-facing words; raw upstream values stay in "Technical details".
-function vmSpecs({ locale, running, detail, vmInfo, isMacOSDriver, guestFamily, host, stats }: Props): Spec[] {
+function buildMetrics({ locale, running, detail, vmInfo, isMacOSDriver, host, stats }: Props): MetricCardItem[] {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const specs: Spec[] = []
+  const items: MetricCardItem[] = []
+  const live = running && !!stats
+
   if (detail) {
-    const live = running && !!stats
     const cpuPct = live ? clampPct(stats!.cpu_percent || 0) : 0
     const memGB = parseMemoryGB(detail.memory) ?? 0
     const rss = live ? stats!.memory_rss_bytes : 0
     const memPct = memGB > 0 && rss > 0 ? clampPct((rss / (memGB * 1024 ** 3)) * 100) : 0
+    const mem = formatMemory(detail.memory, locale)
+    const gfx = graphicsLabel(locale, detail, host)
+    const gfxSplit = graphicsParts(locale, detail, host)
     const diskKnown = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
     const diskPct = diskKnown ? clampPct((stats!.disk_actual_bytes / stats!.disk_virtual_bytes) * 100) : 0
-    const mem = formatMemory(detail.memory, locale)
+    const diskController = controllerLabel(detail.disk_controller)
 
-    specs.push(
+    items.push(
       {
-        key: 'cpu', label: tr('factCPU'), icon: <Cpu size={15} aria-hidden="true" />, value: tr('cores', { n: detail.cpus }),
+        key: 'cpu',
+        icon: <Cpu size={13} aria-hidden="true" />,
+        label: tr('factCPU'),
+        value: tr('cores', { n: detail.cpus }),
+        secondary: live ? `${Math.round(cpuPct)}%` : undefined,
         tip: live ? tr('specCPULiveTip', { n: detail.cpus, pct: Math.round(cpuPct) }) : tr('specCPUTip', { n: detail.cpus }),
-        meter: { pct: cpuPct, tone: meterTone(cpuPct), idle: !live },
+        pct: cpuPct,
+        idle: !live,
       },
       {
-        key: 'mem', label: tr('factMemory'), icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
+        key: 'mem',
+        icon: <MemoryStick size={13} aria-hidden="true" />,
+        label: tr('factMemory'),
+        value: mem,
+        secondary: live && memPct > 0 ? `${Math.round(memPct)}%` : undefined,
         tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss, locale) }) : tr('specMemTip', { mem }),
-        meter: { pct: memPct, tone: '', idle: !live },
+        pct: memPct,
+        idle: !live || memPct <= 0,
       },
       {
-        key: 'disk', label: tr('factDisk'), icon: <HardDrive size={15} aria-hidden="true" />,
-        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale) : controllerLabel(detail.disk_controller),
+        key: 'disk',
+        icon: <HardDrive size={13} aria-hidden="true" />,
+        label: tr('factDisk'),
+        value: diskKnown ? formatBytes(stats!.disk_actual_bytes, locale) : diskController,
+        secondary: diskKnown ? `/ ${formatBytes(stats!.disk_virtual_bytes, locale)}` : undefined,
         tip: diskKnown
-          ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes, locale), max: formatBytes(stats!.disk_virtual_bytes, locale) })
-          : tr('specDiskTip', { ctl: controllerLabel(detail.disk_controller) }),
-        meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
+          ? `${formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale)} · ${diskController}`
+          : diskController,
+        pct: diskKnown ? diskPct : undefined,
+        idle: !diskKnown,
       },
       {
-        key: 'gfx', label: tr('factGraphics'), icon: <Monitor size={15} aria-hidden="true" />,
-        value: graphicsLabel(locale, detail, host),
-        tip: tr('specGraphicsTip', { gfx: graphicsLabel(locale, detail, host) }),
-      },
-      {
-        key: 'net', label: tr('fieldNetwork'), icon: <Network size={15} aria-hidden="true" />,
-        value: detail.network_mode === 'bridge' ? tr('netBridge') : detail.network_mode === 'custom' ? tr('netCustom') : detail.network ? tr('netShared') : tr('netOff'),
-        tip: detail.network_mode === 'bridge' ? tr('specNetBridgeTip') : !detail.network ? tr('specNetOffTip') : detail.ssh_port > 0 ? tr('specNetSSHTip', { port: detail.ssh_port }) : tr('specNetTip'),
+        key: 'gfx',
+        icon: <Monitor size={13} aria-hidden="true" />,
+        label: tr('factGraphics'),
+        value: gfxSplit.primary,
+        secondary: gfxSplit.secondary || undefined,
+        tip: tr('specGraphicsTip', { gfx }),
+        idle: !live,
       },
     )
-    if (detail.guest_lang) {
-      const lang = resolveGuestLang(locale, detail.guest_lang)
-      specs.push({
-        key: 'lang', label: tr('specLang'), icon: <Globe size={15} aria-hidden="true" />, value: lang.label,
-        tip: lang.detail
-          ? tr('specLangTipDetail', { label: lang.label, detail: lang.detail })
-          : tr('specLangTip', { label: lang.label }),
-      })
-    }
   } else if (vmInfo && !isMacOSDriver) {
-    // Other drivers describe a VM through the cross-driver model only.
-    const live = running && !!stats
-    const guestOS = vmInfo.guest_os
-    const osName = [guestOS?.distro || GUEST_FAMILY_LABEL[guestFamily] || '', guestOS?.version ?? ''].filter(Boolean).join(' ')
-    if (osName) {
-      specs.push({
-        key: 'os', label: tr('factGuestOS'), icon: <Monitor size={15} aria-hidden="true" />, value: osName,
-        tip: guestOS?.arch ? `${osName} · ${guestOS.arch}` : osName,
-      })
-    }
     if ((vmInfo.cpus ?? 0) > 0) {
       const cpus = vmInfo.cpus ?? 0
       const cpuPct = live ? clampPct(stats!.cpu_percent || 0) : 0
-      specs.push({
-        key: 'cpu', label: tr('factCPU'), icon: <Cpu size={15} aria-hidden="true" />, value: tr('cores', { n: cpus }),
+      items.push({
+        key: 'cpu',
+        icon: <Cpu size={13} aria-hidden="true" />,
+        label: tr('factCPU'),
+        value: tr('cores', { n: cpus }),
+        secondary: live ? `${Math.round(cpuPct)}%` : undefined,
         tip: live ? tr('specCPULiveTip', { n: cpus, pct: Math.round(cpuPct) }) : tr('specCPUTip', { n: cpus }),
-        meter: { pct: cpuPct, tone: meterTone(cpuPct), idle: !live },
+        pct: cpuPct,
+        idle: !live,
       })
     }
     if (vmInfo.memory) {
@@ -112,45 +120,73 @@ function vmSpecs({ locale, running, detail, vmInfo, isMacOSDriver, guestFamily, 
       const rss = live ? stats!.memory_rss_bytes : 0
       const memPct = memGB > 0 && rss > 0 ? clampPct((rss / (memGB * 1024 ** 3)) * 100) : 0
       const mem = formatMemory(vmInfo.memory, locale)
-      specs.push({
-        key: 'mem', label: tr('factMemory'), icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
+      items.push({
+        key: 'mem',
+        icon: <MemoryStick size={13} aria-hidden="true" />,
+        label: tr('factMemory'),
+        value: mem,
+        secondary: live && memPct > 0 ? `${Math.round(memPct)}%` : undefined,
         tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss, locale) }) : tr('specMemTip', { mem }),
-        meter: { pct: memPct, tone: '', idle: !live },
-      })
-    }
-    if (vmInfo.disk_summary) {
-      const diskKnown = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
-      const diskPct = diskKnown ? clampPct((stats!.disk_actual_bytes / stats!.disk_virtual_bytes) * 100) : 0
-      specs.push({
-        key: 'disk', label: tr('factDisk'), icon: <HardDrive size={15} aria-hidden="true" />,
-        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale) : vmInfo.disk_summary,
-        tip: vmInfo.disk_summary,
-        meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
+        pct: memPct,
+        idle: !live || memPct <= 0,
       })
     }
   }
-  return specs
+  return items
 }
 
 export const VMSummary: React.FC<Props> = (props) => {
-  const specs = vmSpecs(props)
-  if (specs.length === 0) return null
+  const items = buildMetrics(props)
+  if (items.length === 0) return null
+  const clickable = !!props.onInspectField && props.isMacOSDriver
   return (
-    <div className={`vm-spec-card rg-p-vm-summary${props.running ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
-      {specs.map((s) => (
-        <Tip key={s.key} label={s.tip}>
-          <div className="vm-spec-cell" role="listitem" tabIndex={0}>
-            <span className="vm-spec-icon">{s.icon}</span>
-            <span className="vm-spec-label">{s.label}</span>
-            <span className="vm-spec-val">{s.value}</span>
-            {s.meter && (
-              <span className="vm-spec-meter" data-idle={s.meter.idle || undefined} aria-hidden="true">
-                <span className={`meter-fill${s.meter.tone}`} style={{ transform: `scaleX(${s.meter.idle ? 0 : s.meter.pct / 100})` }} />
-              </span>
+    <div
+      className={`vm-metrics rg-p-vm-summary${props.running ? ' is-live' : ''}`}
+      data-count={items.length}
+      style={{ '--metric-cols': items.length } as React.CSSProperties}
+      role="list"
+      data-rg-slot="vm.card"
+    >
+      {items.map((item) => {
+        const inner = (
+          <>
+            <span className="vm-metric-top">
+              <span className="vm-metric-icon">{item.icon}</span>
+              <span className="vm-metric-label">{item.label}</span>
+            </span>
+            <span className="vm-metric-mid">
+              <span className="vm-metric-val tnum">{item.value}</span>
+              {item.secondary && <span className="vm-metric-sub mono tnum">{item.secondary}</span>}
+            </span>
+            <span className="vm-metric-bar" data-idle={item.pct === undefined || item.idle || undefined} aria-hidden="true">
+              {item.pct !== undefined && (
+                <span
+                  className="vm-metric-fill"
+                  style={{ transform: `scaleX(${item.idle ? 0 : Math.max(0.05, item.pct / 100)})` }}
+                />
+              )}
+            </span>
+          </>
+        )
+        return (
+          <Tip key={item.key} label={item.tip}>
+            {clickable ? (
+              <button
+                type="button"
+                className="vm-metric-card is-interactive"
+                role="listitem"
+                onClick={() => props.onInspectField?.(item.key)}
+              >
+                {inner}
+              </button>
+            ) : (
+              <div className="vm-metric-card" role="listitem" tabIndex={0}>
+                {inner}
+              </div>
             )}
-          </div>
-        </Tip>
-      ))}
+          </Tip>
+        )
+      })}
     </div>
   )
 }

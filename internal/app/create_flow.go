@@ -260,12 +260,14 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 			err = networkmsg.Error("create_bridge_pending", networkErr, "name", opts.Name)
 			finishTask(err)
 			a.emitVMLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
+			a.wakePoll()
 			a.emitStateChanged()
 			return err
 		}
 	}
 	finishTask(nil)
 	a.emitVMLog(opts.Name, "VM "+opts.Name+" ready.")
+	a.wakePoll()
 	a.emitStateChanged()
 	if startAfterCreate && ctx.Err() == nil {
 		return a.StartVM(driver.BuiltinReimsMacOSDriverID, opts.Name)
@@ -421,4 +423,30 @@ func (a *App) prepareVMProvisionForDir(vmName, vmDir string, req ProvisionReques
 	a.emitVMLog(vmName, "Prepared offline macOS provisioning disk (REIMSPROV) for "+vmName+".")
 	a.emitStateChanged()
 	return nil
+}
+
+// CreatePlan is the unified recommended configuration returned by App.GetCreatePlan.
+type CreatePlan = reims.CreatePlan
+
+type reimsCreatePlanInput = reims.CreatePlanInput
+
+func buildReimsCreatePlan(in reimsCreatePlanInput) (CreatePlan, error) {
+	return reims.BuildCreatePlan(in)
+}
+
+func listRegisteredReimsVMNames(dataRoot string) []string {
+	if strings.TrimSpace(dataRoot) == "" {
+		return nil
+	}
+	regVMs, err := reims.ListRegisteredVMs(dataRoot)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(regVMs))
+	for _, vm := range regVMs {
+		if n := strings.TrimSpace(vm.Name); n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
 }

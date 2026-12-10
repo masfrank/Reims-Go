@@ -328,6 +328,7 @@ func (a *App) startVMMonitorWithReset(name string, detail driver.VMInfo, startAt
 		tKey := detail.Ref().Key()
 		if resetTelemetry {
 			a.resetTelemetryForBoot(tKey, detail.Directory)
+			a.resetVMActivityBootWarnings(tKey)
 		} else {
 			a.preserveTelemetryForResume(tKey, detail.Directory)
 		}
@@ -402,6 +403,7 @@ func (a *App) startVMMonitorWithReset(name string, detail driver.VMInfo, startAt
 						if key != "" {
 							seenEvents[key] = true
 						}
+						a.recordVMMonitorQemuActivity(tKey, name, key, msg, line)
 						a.emitVMLog(name, msg)
 					}
 				}

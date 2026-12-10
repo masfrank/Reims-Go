@@ -1,10 +1,8 @@
-import { Activity, Copy, Disc, FolderOpen, Keyboard, Upload } from 'lucide-react'
+import { Copy, Disc, FolderOpen, Keyboard, Upload } from 'lucide-react'
 import React, { useId } from 'react'
 import { I18nKey, t } from '../../i18n'
 import { Locale, PendingChange, VMAction, VMBusyAction, VMDetail, VMStats } from '../../types'
 import { Button, IconButton, Tip } from '../../ui/controls'
-import { Switch } from '../../ui/settings'
-import { HostDNSRows, useHostDNS } from './hostDNS'
 import { SSHRow, useSSHAccess } from './ssh'
 
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
@@ -20,21 +18,18 @@ interface Props {
   /** macOS is still being installed, so it has no Guest Tools yet. */
   installing: boolean
   guestToolsLocked: boolean
-  canUseHostDNS: boolean
   ssh: ReturnType<typeof useSSHAccess>
-  hostDNS: ReturnType<typeof useHostDNS>
   busyAction?: VMBusyAction
   onAction: (action: VMAction) => void
   onCopy: (text: string) => void
   onTypeText: (text: string) => void
-  onTogglePreventSleep: (enabled: boolean) => void
   onDeliverFile: () => void
 }
 
-/** How Windows and a macOS VM reach each other: SSH, Guest Tools, shared files and DNS. */
+/** How Windows and a macOS VM reach each other: SSH, Guest Tools, and shared files. */
 export const ConnectionSection: React.FC<Props> = ({
-  locale, vmKey, state, detail, stats, pending, currentAgentVersion, installing, guestToolsLocked, canUseHostDNS, ssh, hostDNS,
-  busyAction, onAction, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile,
+  locale, vmKey, state, detail, stats, pending, currentAgentVersion, installing, guestToolsLocked, ssh,
+  busyAction, onAction, onCopy, onTypeText, onDeliverFile,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -46,7 +41,6 @@ export const ConnectionSection: React.FC<Props> = ({
   const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
   const gtDropAccessDenied = stats?.guest_tools_drop_access_denied ?? detail.guest_tools_drop_access_denied ?? false
   const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
-  const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
   const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
   const needsUpgrade = gtConnected && gtAgentVersion > 0 && gtAgentVersion < currentAgentVersion
   const gtAttachPending = running && pending.some((p) => p.field === 'guest_tools' && p.to === 'attached')
@@ -77,8 +71,7 @@ export const ConnectionSection: React.FC<Props> = ({
   const showInstallCmd = !gtOff && detail.guest_tools_attached && !gtAttachPending && (!gtConnected || needsUpgrade)
 
   return (
-    <section className="section" aria-labelledby="conn-title">
-      <h2 className="section-title" id="conn-title">{tr('connGroup')}</h2>
+    <section className="vm-stage-conn" aria-label={tr('connGroup')}>
       <div className="conn-list">
         {detail.ssh_port > 0 && <SSHRow locale={locale} vmKey={vmKey} port={detail.ssh_port} state={ssh} onCopy={onCopy} />}
         {tools && (
@@ -148,20 +141,6 @@ export const ConnectionSection: React.FC<Props> = ({
             </div>
           </div>
         )}
-        {tools && !gtOff && (
-          <div className="conn-row">
-            <div className="conn-main">
-              <span className="conn-title">{tr('guestToolsPreventSleep')}</span>
-              {gtSleepActive && (
-                <span className="conn-meta ok-text"><Activity size={12} aria-hidden="true" /> {tr('guestToolsSleepActive')}</span>
-              )}
-            </div>
-            <div className="conn-ctrl">
-              <Switch label={tr('guestToolsPreventSleep')} checked={!!detail.guest_tools_prevent_sleep} onChange={onTogglePreventSleep} />
-            </div>
-          </div>
-        )}
-        {canUseHostDNS && <HostDNSRows locale={locale} detail={detail} running={running} busyAction={busyAction} state={hostDNS} onCopy={onCopy} onTypeText={onTypeText} />}
       </div>
     </section>
   )

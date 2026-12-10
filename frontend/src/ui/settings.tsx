@@ -376,7 +376,7 @@ interface PopupOption<V> {
  * and opens a menu where the current item carries a checkmark. Replaces the
  * native <select>, whose Windows list ignores the app's theme.
  */
-export function PopupSelect<V extends string>({ value, options, onChange, label, placeholder, wide, id }: {
+export function PopupSelect<V extends string>({ value, options, onChange, label, placeholder, wide, disabled, id }: {
   value: V | undefined
   options: PopupOption<V>[]
   onChange: (v: V) => void
@@ -384,6 +384,7 @@ export function PopupSelect<V extends string>({ value, options, onChange, label,
   placeholder?: string
   /** Fill the container's width instead of sizing to the label. */
   wide?: boolean
+  disabled?: boolean
   id?: string
 }) {
   const cur = options.find((o) => o.value === value)
@@ -391,7 +392,7 @@ export function PopupSelect<V extends string>({ value, options, onChange, label,
   return (
     <Menu.Root dir={dir} modal={false}>
       <Menu.Trigger asChild>
-        <button type="button" id={id} className={`popup-btn${wide ? ' popup-wide' : ''}`} aria-label={label}>
+        <button type="button" id={id} disabled={disabled} className={`popup-btn${wide ? ' popup-wide' : ''}`} aria-label={label}>
           <span className="popup-value">
             {cur ? cur.label : <span className="muted">{placeholder ?? value ?? ''}</span>}
             {cur?.detail && <span className="popup-detail">{cur.detail}</span>}

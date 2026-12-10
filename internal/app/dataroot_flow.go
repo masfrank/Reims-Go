@@ -17,6 +17,27 @@ import (
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
+// OpenDataRootFolder opens the active data folder in the host file manager.
+func (a *App) OpenDataRootFolder() error {
+	a.mu.Lock()
+	dir := ""
+	if a.cfg != nil {
+		dir = strings.TrimSpace(a.cfg.DataRoot)
+	}
+	a.mu.Unlock()
+	if dir == "" {
+		return errors.New("data folder is not configured")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	return host.OpenFolder(dir)
+}
+
 // openDataRoot opens the current data folder (dataroot.Open: version check,
 // migration under the folder lock) and records whether it may be written.
 func (a *App) openDataRoot() dataroot.Status {
@@ -230,6 +251,7 @@ func (a *App) resetDataRootCaches() {
 	a.pendingGuideHandoffs = nil
 	a.mu.Unlock()
 	a.hostAPISvc().ResetPluginFiles()
+	a.resetVMActivity()
 	cancelPluginTasks("")
 }
 

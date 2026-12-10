@@ -26,7 +26,7 @@ export function SidebarToggle({ locale, sidebarOpen, onToggleSidebar, mac, disab
  * discoverable and still reachable with the sidebar hidden. Once one menu is
  * open, hovering the next title switches to it, as in a native menu bar.
  */
-export const TitleMenus: React.FC<TitleMenuProps> = (props) => {
+export const TitleMenus: React.FC<TitleMenuProps & { brand?: React.ReactNode }> = (props) => {
   const { locale, vm, themeMode } = props
   const [menuState, setMenuState] = useState<{ id: MenuId | null; switched: boolean }>({ id: null, switched: false })
   const openRef = useRef<MenuId | null>(null)
@@ -205,6 +205,12 @@ export const TitleMenus: React.FC<TitleMenuProps> = (props) => {
   return (
     <div className="titlebar-left" onDoubleClick={(e) => e.stopPropagation()}>
       <SidebarToggle {...props} disabled={menuState.id !== null} />
+      {props.brand && (
+        <>
+          {props.brand}
+          <span className="titlebar-sep" aria-hidden="true" />
+        </>
+      )}
       <nav ref={navRef} className="titlebar-menus" aria-label={t(locale, 'menuBar')}>
         {MENU_IDS.map((id) => menu(id, menus[id].label, renderRows(menus[id].rows), id === 'view'))}
       </nav>
