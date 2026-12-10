@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["goul4rt"],
+  "zh": "宿主拖放队列已满而丢弃最旧事件时，现在会向宿主发送失败回执，不再静默丢弃。",
+  "en": "Notify the host with a failed acknowledgement when the oldest pending drop event is discarded because the guest drop queue is full, instead of dropping it silently."
+}

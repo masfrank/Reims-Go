@@ -253,3 +253,26 @@ func TestDropEventsQueueAndAck(t *testing.T) {
 		t.Fatalf("got %d ack callbacks", count)
 	}
 }
+
+func TestEnqueueDropEventOverflowNotifiesEvicted(t *testing.T) {
+	s := NewServer(nil)
+	cfg := VMConfig{VMName: "mac", Token: "guest"}
+	s.RegisterVM(cfg)
+	key := vmRegistryKey(cfg.DriverID, cfg.VMName)
+	var acks []DropEventAck
+	s.SetDropAckHandler(func(k, n string, ack DropEventAck) {
+		if k != key || n != cfg.VMName {
+			t.Errorf("unexpected callback %s %s", k, n)
+		}
+		acks = append(acks, ack)
+	})
+	for i := 0; i <= MaxPendingDropEvents; i++ {
+		ev := DropEvent{DropID: fmt.Sprintf("d%d", i), Items: []string{"x"}}
+		if !s.EnqueueDropEvent(key, ev) {
+			t.Fatal("enqueue failed")
+		}
+	}
+	if len(acks) != 1 || acks[0].DropID != "d0" || acks[0].Status != "failed" {
+		t.Fatalf("acks %+v, want one failed ack for d0", acks)
+	}
+}

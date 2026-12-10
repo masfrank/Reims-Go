@@ -174,7 +174,18 @@ func (vm *registeredVM) pruneDropEvents(now time.Time) {
 
 func (s *Server) EnqueueDropEvent(vmKey string, ev DropEvent) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var evicted *DropEvent
+	var evictedName string
+	notify := s.onDropAck
+	defer func() {
+		s.mu.Unlock()
+		if evicted != nil && notify != nil {
+			notify(normalizeVMRegistryKey(vmKey), evictedName, DropEventAck{
+				DropID: evicted.DropID, Status: "failed", TargetKind: "cancelled",
+				Error: "drop queue full; event discarded before delivery",
+			})
+		}
+	}()
 	vm := s.vms[normalizeVMRegistryKey(vmKey)]
 	if ev.Kind == "" {
 		ev.Kind = "files"
@@ -192,6 +203,7 @@ func (s *Server) EnqueueDropEvent(vmKey string, ev DropEvent) bool {
 	}
 	vm.pruneDropEvents(now)
 	if len(vm.dropQueue) >= MaxPendingDropEvents {
+		evicted, evictedName = vm.dropQueue[0], vm.name
 		vm.dropQueue = slices.Delete(vm.dropQueue, 0, 1)
 	}
 	vm.dropQueue = append(vm.dropQueue, &ev)
