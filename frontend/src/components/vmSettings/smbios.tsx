@@ -4,7 +4,7 @@ import { I18nKey, parseAppError, t } from '../../i18n'
 import { Locale, SMBIOSIdentity, VMDetail } from '../../types'
 import { Button, IconButton } from '../../ui/controls'
 import { Modal } from '../../ui/dialog'
-import { SetGroup, SetRow, SetValue } from '../../ui/settings'
+import { SetGroup, SetRow, SetValue, Switch } from '../../ui/settings'
 import { api } from '../../wails'
 
 function maskIdentity(v: string | undefined, head = 4, tail = 4): string {
@@ -24,6 +24,8 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
   const [smbiosBusy, setSmbiosBusy] = useState<'' | 'generate' | 'apply'>('')
   const [smbiosModalErr, setSmbiosModalErr] = useState('')
   const [smbiosApplied, setSmbiosApplied] = useState(false)
+  const [rotateMAC, setRotateMAC] = useState(detail.network_mode === 'proxy')
+  const [romRotated, setRomRotated] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -31,12 +33,14 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
     setSmbiosErr('')
     setSmbiosReveal(false)
     setSmbiosApplied(false)
+    setRotateMAC(detail.network_mode === 'proxy')
+    setRomRotated(false)
     if (!detail.has_opencore) return () => { active = false }
     api.GetVMSMBIOS(detail.name)
       .then((id) => { if (active) setSmbios(id) })
       .catch((e) => { if (active) setSmbiosErr(parseAppError(e).summary) })
     return () => { active = false }
-  }, [detail.name, detail.has_opencore])
+  }, [detail.name, detail.has_opencore, detail.network_mode])
 
   const smbiosLocked = running || detail.state === 'suspended' || !!detail.suspend_info
 
@@ -72,14 +76,17 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
     setSmbiosModalErr('')
     setSmbiosBusy('apply')
     try {
-      const updated = await api.ApplyVMSMBIOS(detail.name, {
-        model: smbios?.model || smbiosDraft.model || '',
-        serial: smbiosDraft.serial,
-        mlb: smbiosDraft.mlb,
-        uuid: smbiosDraft.uuid,
-        rom: smbios?.rom || '',
-      })
+      const updated = rotateMAC
+        ? await api.RotateVMHardwareIdentity(detail.name, smbios?.model || smbiosDraft.model || '', true)
+        : await api.ApplyVMSMBIOS(detail.name, {
+            model: smbios?.model || smbiosDraft.model || '',
+            serial: smbiosDraft.serial,
+            mlb: smbiosDraft.mlb,
+            uuid: smbiosDraft.uuid,
+            rom: smbios?.rom || '',
+          })
       setSmbios(updated)
+      setRomRotated(rotateMAC)
       setSmbiosOpen(false)
       setSmbiosApplied(true)
     } catch (e) {
@@ -91,8 +98,8 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
 
   return {
     smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosOpen, setSmbiosOpen, smbiosDraft,
-    setSmbiosDraft, smbiosBusy, smbiosModalErr, smbiosApplied, smbiosLocked, openSmbiosRotate,
-    handleGenerateSmbios, handleApplySmbios,
+    setSmbiosDraft, smbiosBusy, smbiosModalErr, smbiosApplied, romRotated, rotateMAC, setRotateMAC,
+    smbiosLocked, openSmbiosRotate, handleGenerateSmbios, handleApplySmbios,
   }
 }
 
@@ -104,7 +111,7 @@ interface Props {
 
 export const SMBIOSSection: React.FC<Props> = ({ locale, state, onCopy }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const { smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosApplied, smbiosLocked, openSmbiosRotate } = state
+  const { smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosApplied, romRotated, smbiosLocked, openSmbiosRotate } = state
   return (
     <SetGroup title={tr('smbiosTitle')} note={tr('smbiosCheckHint')}>
       <SetRow
@@ -124,7 +131,7 @@ export const SMBIOSSection: React.FC<Props> = ({ locale, state, onCopy }) => {
         }
       />
       {smbiosErr && <div className="notice notice-error" role="alert">{tr('smbiosLoadFailed')}: {smbiosErr}</div>}
-      {smbiosApplied && <div className="notice" role="status">{tr('smbiosApplied')}</div>}
+      {smbiosApplied && <div className="notice" role="status">{tr(romRotated ? 'smbiosROMRotatedHint' : 'smbiosApplied')}</div>}
       {smbios && (
         <>
           <SetValue title={tr('smbiosModel')} value={smbios.model || '—'} mono />
@@ -162,7 +169,7 @@ export const SMBIOSSection: React.FC<Props> = ({ locale, state, onCopy }) => {
 
 export const SMBIOSDialog: React.FC<Props> = ({ locale, state, onCopy }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const { smbios, setSmbiosOpen, smbiosDraft, setSmbiosDraft, smbiosBusy, smbiosModalErr, smbiosLocked, handleGenerateSmbios, handleApplySmbios } = state
+  const { smbios, setSmbiosOpen, smbiosDraft, setSmbiosDraft, smbiosBusy, smbiosModalErr, rotateMAC, setRotateMAC, smbiosLocked, handleGenerateSmbios, handleApplySmbios } = state
   return (
     <Modal
       title={tr('smbiosDialogTitle')}
@@ -255,6 +262,11 @@ export const SMBIOSDialog: React.FC<Props> = ({ locale, state, onCopy }) => {
             {tr('smbiosROM')}: <code className="inline-code">{smbios.rom}</code>
           </div>
         )}
+        <div className="hstack" style={{ justifyContent: 'space-between' }}>
+          <span className="field-label">{tr('smbiosRotateWithMAC')}</span>
+          <Switch label={tr('smbiosRotateWithMAC')} checked={rotateMAC} disabled={!!smbiosBusy} onChange={setRotateMAC} />
+        </div>
+        <div className="srow-desc">{tr('smbiosRotateWithMACHint')}</div>
         <div className="srow-desc">{tr('smbiosCheckHint')}</div>
         {smbiosModalErr && <div className="notice notice-error" role="alert">{smbiosModalErr}</div>}
       </div>

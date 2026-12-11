@@ -102,6 +102,10 @@ export function DeleteVM(arg1, arg2, arg3) {
   return window['go']['app']['App']['DeleteVM'](arg1, arg2, arg3);
 }
 
+export function DeriveAccountVM(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['DeriveAccountVM'](arg1, arg2, arg3, arg4);
+}
+
 export function DeliverFileToGuest(arg1) {
   return window['go']['app']['App']['DeliverFileToGuest'](arg1);
 }
@@ -288,6 +292,10 @@ export function GetVMPluginSettings(arg1) {
 
 export function GetVMProxyEgressStatus(arg1) {
   return window['go']['app']['App']['GetVMProxyEgressStatus'](arg1);
+}
+
+export function GetVMQuarantineLedger(arg1) {
+  return window['go']['app']['App']['GetVMQuarantineLedger'](arg1);
 }
 
 export function GetVMSMBIOS(arg1) {
@@ -522,6 +530,10 @@ export function RestoreSnapshot(arg1, arg2, arg3) {
   return window['go']['app']['App']['RestoreSnapshot'](arg1, arg2, arg3);
 }
 
+export function RestoreVMQuarantineBatch(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RestoreVMQuarantineBatch'](arg1, arg2, arg3);
+}
+
 export function ResumeAgentSession(arg1, arg2) {
   return window['go']['app']['App']['ResumeAgentSession'](arg1, arg2);
 }
@@ -538,8 +550,16 @@ export function RevealDiagnosticsFile(arg1) {
   return window['go']['app']['App']['RevealDiagnosticsFile'](arg1);
 }
 
+export function RotateVMHardwareIdentity(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RotateVMHardwareIdentity'](arg1, arg2, arg3);
+}
+
 export function RunVMGuestEnvAudit(arg1) {
   return window['go']['app']['App']['RunVMGuestEnvAudit'](arg1);
+}
+
+export function RunVMQuarantine(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RunVMQuarantine'](arg1, arg2, arg3);
 }
 
 export function SaveCustomThemeScheme(arg1) {

@@ -1,6 +1,7 @@
 package guesttools
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Nwflower/reims-go/internal/mediascrub"
 	"golang.org/x/net/webdav"
 )
 
@@ -456,7 +458,9 @@ func (f *dropWebDAVFS) Stat(ctx context.Context, name string) (os.FileInfo, erro
 	return file.Stat()
 }
 
-func serveDropFile(f webdav.FileSystem, w http.ResponseWriter, r *http.Request, dropID, relPath string) {
+func serveDropFile(f webdav.FileSystem, w http.ResponseWriter, r *http.Request, dropID, relPath string, scrubOpt ...bool) {
+	scrub := len(scrubOpt) > 0 && scrubOpt[0]
+	const maxScrubBytes = 32 << 20
 	rel, err := davRelativePath(relPath)
 	if !dropIDPattern.MatchString(dropID) || err != nil || rel != relPath || rel == "." {
 		http.Error(w, "invalid drop path", http.StatusBadRequest)
@@ -472,7 +476,19 @@ func serveDropFile(f webdav.FileSystem, w http.ResponseWriter, r *http.Request, 
 				http.Error(w, "expected a file", http.StatusBadRequest)
 				return
 			}
-			http.ServeContent(w, r, st.Name(), st.ModTime(), file)
+			modTime := st.ModTime()
+			var reader io.ReadSeeker = file
+			if scrub {
+				modTime = modTime.UTC().Truncate(24 * time.Hour)
+				ext := strings.ToLower(filepath.Ext(st.Name()))
+				if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".pdf") && st.Size() >= 0 && st.Size() <= maxScrubBytes {
+					if raw, readErr := io.ReadAll(io.LimitReader(file, maxScrubBytes+1)); readErr == nil && int64(len(raw)) <= maxScrubBytes {
+						cleaned, _ := mediascrub.ScrubFileBytes(st.Name(), raw)
+						reader = bytes.NewReader(cleaned)
+					}
+				}
+			}
+			http.ServeContent(w, r, st.Name(), modTime, reader)
 			return
 		}
 	}

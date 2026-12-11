@@ -112,6 +112,9 @@ sync_env_align() {
             fi
         fi
     fi
+    if command -v sync_quarantine_job >/dev/null 2>&1; then
+        sync_quarantine_job "$cfg"
+    fi
 }
 
 collect_keyboards_json() {
@@ -274,4 +277,4 @@ maybe_report_env_audit() {
         env_audit_last_seq=$env_audit_requested_seq
     fi
 }
-`
+` + guestQuarantineAgent

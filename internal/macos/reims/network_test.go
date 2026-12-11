@@ -166,6 +166,13 @@ func TestReadNetworkRecordAndVMConfig(t *testing.T) {
 	if err != nil || mac != "02:00:00:00:00:01" {
 		t.Fatalf("ReadVMNetworkMAC = (%q, %v)", mac, err)
 	}
+	if err := SaveVMGuestMAC(dir, "02:AB:CD:EF:12:34"); err != nil {
+		t.Fatalf("SaveVMGuestMAC: %v", err)
+	}
+	mac, err = ReadVMNetworkMAC(dir)
+	if err != nil || mac != "02:ab:cd:ef:12:34" {
+		t.Fatalf("ReadVMNetworkMAC after SaveVMGuestMAC = (%q, %v)", mac, err)
+	}
 	enabled, found := ReadVMNetworkEnabled(dir)
 	if !found || enabled {
 		t.Fatalf("ReadVMNetworkEnabled = (%v, %v), want (false, true)", enabled, found)

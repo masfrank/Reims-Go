@@ -16,7 +16,7 @@ import {
 } from '../wailsjs/runtime/runtime'
 import type {
   ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, CreatePlan, CreatePlanRequest, DataRootChoice, DiagnosticsExportResult, DriverSummary,
-  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, GuestEnvAuditReport, ProxyEgressStatus, RemoteRuntime,
+  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, GuestEnvAuditReport, ProxyEgressStatus, QuarantineBatch, QuarantineView, RemoteRuntime, SMBIOSIdentity,
   ScanReport, Task, VMActivityEvent, VMActivityQuery, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
 } from './types'
 
@@ -195,6 +195,11 @@ export const api = {
   GetVMGuestEnvAudit: boundGo.GetVMGuestEnvAudit as (name: string) => Promise<GuestEnvAuditReport>,
   RunVMGuestEnvAudit: boundGo.RunVMGuestEnvAudit as (name: string) => Promise<GuestEnvAuditReport>,
   SyncVMGuestEnv: boundGo.SyncVMGuestEnv as (name: string) => Promise<GuestEnvAuditReport>,
+  RotateVMHardwareIdentity: boundGo.RotateVMHardwareIdentity as (name: string, model: string, rotateMAC: boolean) => Promise<SMBIOSIdentity>,
+  DeriveAccountVM: boundGo.DeriveAccountVM as (sourceName: string, cloneName: string, model: string, proxyPort: number) => Promise<SMBIOSIdentity>,
+  GetVMQuarantineLedger: boundGo.GetVMQuarantineLedger as (name: string) => Promise<QuarantineView>,
+  RunVMQuarantine: boundGo.RunVMQuarantine as (name: string, categories: string[], userConfirmed: boolean) => Promise<QuarantineBatch>,
+  RestoreVMQuarantineBatch: boundGo.RestoreVMQuarantineBatch as (name: string, batchID: string, userConfirmed: boolean) => Promise<QuarantineBatch>,
 }
 
 export interface ConfirmPrompt {
@@ -253,6 +258,7 @@ export const events = {
   onVMActivity: (cb: (payload: { vm_key: string }) => void) => eventsOn('reims:vm-activity', cb),
   onProxyEgressUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:egress-updated', cb),
   onGuestEnvUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:guest-env-updated', cb),
+  onQuarantineUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:quarantine-updated', cb),
   onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),

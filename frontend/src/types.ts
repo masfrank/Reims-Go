@@ -255,6 +255,40 @@ export interface GuestEnvAuditReport {
   checks: GuestEnvAuditCheck[]
   checked_at: number
 }
+export interface QuarantineCategory {
+  id: string
+  title_key: string
+  paths: string[]
+}
+interface QuarantineItem {
+  category: string
+  rel_path: string
+  quarantined_path?: string
+  size_bytes: number
+  moved_at?: number
+  restored?: boolean
+}
+export interface QuarantineBatch {
+  batch_id: string
+  status: 'pending' | 'quarantined' | 'restoring' | 'restored' | 'failed' | string
+  categories: string[]
+  requested_at: number
+  completed_at?: number
+  restored_at?: number
+  item_count: number
+  total_bytes: number
+  error?: string
+  items?: QuarantineItem[]
+}
+export interface QuarantineView {
+  vm_name: string
+  guest_connected: boolean
+  guest_agent_version: number
+  required_agent_version: number
+  scrub_metadata_enabled: boolean
+  categories: QuarantineCategory[]
+  batches: QuarantineBatch[]
+}
 export type DriveShareSettings = Model<app.DriveShareSettings>
 export type SharedFolderInfo = Model<app.SharedFolderInfo>
 export type SharedFolderSettings = Model<app.SharedFolderSettings>

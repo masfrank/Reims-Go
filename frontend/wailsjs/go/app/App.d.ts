@@ -64,6 +64,8 @@ export function DeleteSnapshot(arg1:string,arg2:string,arg3:string):Promise<void
 
 export function DeleteVM(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
+export function DeriveAccountVM(arg1:string,arg2:string,arg3:string,arg4:number):Promise<opencore.SMBIOSIdentity>;
+
 export function DeliverFileToGuest(arg1:string):Promise<string>;
 
 export function DeliverPathsToGuest(arg1:string,arg2:Array<string>):Promise<Array<string>>;
@@ -157,6 +159,8 @@ export function GetVMNote(arg1:string,arg2:string):Promise<string>;
 export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<string, any>>>;
 
 export function GetVMProxyEgressStatus(arg1:string):Promise<Record<string, any>>;
+
+export function GetVMQuarantineLedger(arg1:string):Promise<Record<string, any>>;
 
 export function GetVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
@@ -274,6 +278,8 @@ export function RestartVM(arg1:string,arg2:string):Promise<void>;
 
 export function RestoreSnapshot(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function RestoreVMQuarantineBatch(arg1:string,arg2:string,arg3:boolean):Promise<Record<string, any>>;
+
 export function ResumeAgentSession(arg1:string,arg2:string):Promise<void>;
 
 export function ResumeAutoInstall(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
@@ -282,7 +288,11 @@ export function ResumeVM(arg1:string,arg2:string):Promise<void>;
 
 export function RevealDiagnosticsFile(arg1:string):Promise<void>;
 
+export function RotateVMHardwareIdentity(arg1:string,arg2:string,arg3:boolean):Promise<opencore.SMBIOSIdentity>;
+
 export function RunVMGuestEnvAudit(arg1:string):Promise<Record<string, any>>;
+
+export function RunVMQuarantine(arg1:string,arg2:Array<string>,arg3:boolean):Promise<Record<string, any>>;
 
 export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
 

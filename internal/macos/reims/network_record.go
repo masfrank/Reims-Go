@@ -20,6 +20,7 @@ type NetworkRecord struct {
 	PacketPort         int    `json:"packet_port,omitempty"`
 	SocketPath         string `json:"socket_path,omitempty"`
 	UplinkGUID         string `json:"uplink_guid,omitempty"`
+	GuestMAC           string `json:"guest_mac,omitempty"`
 	Pending            bool   `json:"pending,omitempty"`
 	Corrupt            bool   `json:"-"`
 	PreviousMode       string `json:"previous_mode,omitempty"`
@@ -161,11 +162,16 @@ func ReadVMNetworkEnabled(vmDir string) (bool, bool) {
 	return false, false
 }
 
-// ReadVMNetworkMAC 只读解析 vm.toml 中 [network] 节的 mac 字段（永不改写 vm.toml）。
+// ReadVMNetworkMAC 优先读取网络记录中轮换关联的客体网卡 MAC，其次只读解析 vm.toml 中 [network] 节的 mac 字段。
 // 即使 network.enabled=false（停机或刚从关闭切桥接），reims-ctl 仍保留该字段，避免为读 MAC 临时开关 network=on。
 func ReadVMNetworkMAC(vmDir string) (string, error) {
 	if strings.TrimSpace(vmDir) == "" {
 		return "", networkError("directory_missing", nil)
+	}
+	if rec, err := ReadNetworkRecord(vmDir); err == nil && !rec.Corrupt && strings.TrimSpace(rec.GuestMAC) != "" {
+		if hw, perr := net.ParseMAC(strings.TrimSpace(rec.GuestMAC)); perr == nil && len(hw) == 6 && hw[0]&1 == 0 {
+			return strings.ToLower(hw.String()), nil
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
 	if err != nil {
@@ -199,6 +205,26 @@ func ReadVMNetworkMAC(vmDir string) (string, error) {
 		return "", networkError("mac_invalid", nil)
 	}
 	return "", networkError("args_mac_missing", nil)
+}
+
+// SaveVMGuestMAC 将与 OpenCore ROM 联动的独立单播 MAC 写入网络意图记录，避免改写 vm.toml。
+func SaveVMGuestMAC(vmDir, mac string) error {
+	hw, err := net.ParseMAC(strings.TrimSpace(mac))
+	if err != nil || len(hw) != 6 || hw[0]&1 != 0 {
+		return networkError("mac_invalid", err)
+	}
+	rec, err := ReadNetworkRecord(vmDir)
+	if err != nil {
+		return err
+	}
+	if rec.Corrupt {
+		return networkError("record_invalid", nil)
+	}
+	if rec.Version == 0 {
+		rec.Version = 1
+	}
+	rec.GuestMAC = strings.ToLower(hw.String())
+	return SaveNetworkRecord(vmDir, rec)
 }
 
 // VMUnixSocketPath 为桥接主通道或 Guest Tools 管理中继生成受 108 字节 sun_path 限制保护的 AF_UNIX 路径。

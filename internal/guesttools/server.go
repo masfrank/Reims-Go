@@ -1212,7 +1212,9 @@ func (s *Server) clipboardForGuest(vmKey string, payload ClipPayload, seq uint32
 		payload = *payload.companion
 	}
 	if payload.Kind == ClipText || (payload.Kind == ClipPNG && wantImage && len(payload.Data) <= maxImageBytes) {
-		if hash == "" {
+		var scrubChanged bool
+		payload, scrubChanged = s.scrubClipboardPayload(vmKey, payload)
+		if hash == "" || scrubChanged {
 			hash = payloadHash(payload)
 		}
 		return payload, hash

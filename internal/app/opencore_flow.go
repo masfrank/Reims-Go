@@ -2,10 +2,18 @@ package app
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/egressguard"
+	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
+	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -126,5 +134,156 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 		a.emitVMLog(name, fmt.Sprintf("Updated OpenCore SMBIOS identity (%s)", modelLabel))
 		a.emitStateChanged()
 	}
+	return updated, nil
+}
+
+// RotateVMHardwareIdentity generates a fresh SMBIOS identity (Serial/MLB/UUID)
+// and optionally rotates OpenCore ROM linked to .reims-go-network.json GuestMAC.
+func (a *App) RotateVMHardwareIdentity(name, model string, rotateMAC bool) (opencore.SMBIOSIdentity, error) {
+	if err := a.requireMacOSEnabled(); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	if err := a.requireWritableDataRoot(); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	cfgCopy := a.runtimeConfig()
+	active, err := rt.ResolveActive(&cfgCopy)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	c := reims.NewClient(&cfgCopy, *active)
+	ctx := a.baseCtx()
+
+	d, release, err := startprep.LockVM(ctx, c, name)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	defer release()
+	if c.IsRunning(ctx, d) {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("stop %s before rotating its hardware identity", name)
+	}
+	if d.State == "suspended" {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("resume or discard suspend state for %s before rotating hardware identity", name)
+	}
+	if info, serr := reims.ReadSuspendInfo(d.Directory); serr == nil && info != nil {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("resume or discard suspend state for %s before rotating hardware identity", name)
+	}
+	ocPath := opencore.ResolveOpenCorePath(d.Directory)
+	if ocPath == "" {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("VM %s has no OpenCore image", name)
+	}
+
+	next, err := opencore.GenerateSMBIOS(model)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	env := rt.BuildChildEnv(&cfgCopy, *active)
+	if rotateMAC {
+		rom, err := opencore.GenerateROM()
+		if err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+		next.ROM = rom
+		if _, err := opencore.PatchImageSMBIOSWithROM(ctx, ocPath, next, active.QemuImgPath(), env); err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+	} else {
+		if _, err := opencore.PatchImageSMBIOS(ctx, ocPath, next, active.QemuImgPath(), env); err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+	}
+	updated, err := opencore.ReadImageSMBIOS(ocPath)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	if rotateMAC && updated.ROM != "" {
+		if err := reims.SaveVMGuestMAC(d.Directory, updated.ROM); err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+	}
+	label := updated.Model
+	if label == "" {
+		label = "default"
+	}
+	if rotateMAC {
+		a.emitVMLog(name, fmt.Sprintf("Rotated OpenCore hardware identity with linked MAC (%s)", label))
+	} else {
+		a.emitVMLog(name, fmt.Sprintf("Rotated OpenCore SMBIOS identity (%s)", label))
+	}
+	a.emitStateChanged()
+	return updated, nil
+}
+
+// DeriveAccountVM creates a CoW clone with rotated SMBIOS + linked MAC/ROM,
+// isolated Secure Proxy configuration, reset 48h egress history, and optional per-VM proxy port.
+func (a *App) DeriveAccountVM(sourceName, cloneName, model string, proxyPort int) (opencore.SMBIOSIdentity, error) {
+	if err := a.requireMacOSEnabled(); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	if err := a.requireWritableDataRoot(); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	cloneName = strings.TrimSpace(cloneName)
+	if cloneName == "" {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("clone name is required")
+	}
+	if proxyPort < 0 || proxyPort > 65535 {
+		return opencore.SMBIOSIdentity{}, fmt.Errorf("invalid proxy port: %d", proxyPort)
+	}
+
+	cloned, err := a.cloneVM(driver.BuiltinReimsMacOSDriverID, sourceName, cloneName)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	updated, err := a.RotateVMHardwareIdentity(cloned.Name, model, true)
+	if err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	if cloned.Directory != "" {
+		rec := reims.NetworkRecord{
+			Version:  1,
+			Mode:     "proxy",
+			GuestMAC: strings.ToLower(strings.TrimSpace(updated.ROM)),
+		}
+		if err := reims.SaveNetworkRecord(cloned.Directory, rec); err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+		_ = os.Remove(filepath.Join(cloned.Directory, egressguard.StateFile))
+
+		unlock := a.lockGuestToolsVM(cloned.Name)
+		gtCfg, loadErr := guesttools.LoadOrCreateVMConfig(cloned.Directory, cloned.Name, a.vmSharedDir(cloned.Name), guesttools.DefaultPort)
+		if loadErr == nil {
+			gtCfg.DriverID = driver.BuiltinReimsMacOSDriverID
+			gtCfg.GuestTimezone = "egress"
+			gtCfg.HostDNSEnabled = false
+			loadErr = guesttools.SaveVMConfig(cloned.Directory, gtCfg)
+		}
+		unlock()
+		if loadErr != nil {
+			return opencore.SMBIOSIdentity{}, loadErr
+		}
+	}
+
+	if proxyPort > 0 {
+		a.mu.Lock()
+		mgr := a.pluginMgr
+		a.mu.Unlock()
+		if mgr != nil {
+			global := mgr.GetSettings(builtin.IDProxyBridge, "", false)
+			perVM := map[string]any{}
+			maps.Copy(perVM, global)
+			delete(perVM, "proxy_password")
+			delete(perVM, "relay_password")
+			perVM["override_enabled"] = true
+			perVM["proxy_port"] = proxyPort
+			perVM["egress_pin_ip"] = ""
+			if err := mgr.SetSettings(builtin.IDProxyBridge, a.normalizeVMKey(cloned.Name), perVM); err != nil {
+				return opencore.SMBIOSIdentity{}, err
+			}
+		}
+	}
+	a.emit("reims:egress-updated", map[string]string{"vm": cloned.Name})
+	a.emit("reims:guest-env-updated", map[string]string{"vm": cloned.Name})
+	a.emitStateChanged()
 	return updated, nil
 }

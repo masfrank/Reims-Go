@@ -71,6 +71,23 @@ func (a *App) resolveGuestEnvSettings(vmName string) (autoAlignTZ bool, localeMo
 	return autoAlignTZ, localeMode, auditIntervalSec
 }
 
+func (a *App) resolveTransferScrubEnabled(vmName, vmDir string) bool {
+	if !a.isProxyModeVM(vmName, vmDir) {
+		return false
+	}
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr == nil {
+		return true
+	}
+	m := mgr.GetSettings(builtin.IDProxyBridge, "", false)
+	if scopeKey, ok := a.proxyVMOverrideScope(mgr, vmName); ok {
+		m = mgr.GetSettings(builtin.IDProxyBridge, scopeKey, false)
+	}
+	return settingBool(m, "transfer_scrub_metadata", true)
+}
+
 func (a *App) observedExitForVM(vmName, vmDir string) (country, timezone string) {
 	var snap *egressguard.ExitSnapshot
 	if strings.TrimSpace(vmName) != "" {
@@ -102,9 +119,10 @@ func (a *App) buildGuestToolsEnvPolicy(vmName, vmDir string) guesttools.EnvAlign
 	proxyIsolated := a.isProxyModeVM(vmName, vmDir)
 	autoAlignTZ, localeMode, auditIntervalSec := a.resolveGuestEnvSettings(vmName)
 	policy := guesttools.EnvAlignPolicy{
-		ProxyIsolated:     proxyIsolated,
-		AutoAlignTimezone: autoAlignTZ,
-		AuditIntervalSec:  auditIntervalSec,
+		ProxyIsolated:         proxyIsolated,
+		AutoAlignTimezone:     autoAlignTZ,
+		ScrubTransferMetadata: a.resolveTransferScrubEnabled(vmName, vmDir),
+		AuditIntervalSec:      auditIntervalSec,
 	}
 	if !proxyIsolated {
 		return policy
@@ -200,6 +218,7 @@ func (a *App) syncProxyEgressGuestEnv(vmName, vmDir string, rep egressguard.Stat
 				prof := guestenv.ResolveProfile(rep.Snapshot.Country, rep.Snapshot.Timezone, localeMode)
 				policy.ProxyIsolated = a.isProxyModeVM(vmName, vmDir)
 				policy.AutoAlignTimezone = autoAlignTZ
+				policy.ScrubTransferMetadata = a.resolveTransferScrubEnabled(vmName, vmDir)
 				policy.AuditIntervalSec = auditIntervalSec
 				if autoAlignTZ {
 					policy.TargetTimezone = prof.Timezone

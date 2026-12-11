@@ -9,16 +9,18 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/guestenv"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/quarantine"
 )
 
-// EnvAlignPolicy configures exit-aligned guest timezone, locale, and periodic audit cadence.
+// EnvAlignPolicy configures exit-aligned guest timezone, locale, metadata scrubbing, and periodic audit cadence.
 type EnvAlignPolicy struct {
-	ProxyIsolated     bool
-	AutoAlignTimezone bool
-	TargetTimezone    string
-	TargetLocale      string
-	TargetLanguages   []string
-	AuditIntervalSec  int
+	ProxyIsolated         bool
+	AutoAlignTimezone     bool
+	ScrubTransferMetadata bool
+	TargetTimezone        string
+	TargetLocale          string
+	TargetLanguages       []string
+	AuditIntervalSec      int
 }
 
 type vmEnvGuardState struct {
@@ -27,11 +29,14 @@ type vmEnvGuardState struct {
 	lastAudit    *guestenv.GuestTelemetry
 	lastAuditSeq uint64
 	auditNotify  chan struct{}
+	pendingJob   *QuarantineJob
+	jobWaiters   map[string]chan quarantine.QuarantineReceipt
 }
 
 type envGuardStore struct {
-	vms        map[string]*vmEnvGuardState
-	onEnvAudit func(vmKey, vmName string)
+	vms          map[string]*vmEnvGuardState
+	onEnvAudit   func(vmKey, vmName string)
+	onQuarantine func(vmKey, vmName string, rec quarantine.QuarantineReceipt)
 }
 
 func (g *envGuardStore) stateFor(vmKey string, create bool) *vmEnvGuardState {
@@ -123,6 +128,7 @@ func (s *Server) EnvAuditSnapshot(vmKey string, maxAge time.Duration) (guestenv.
 
 func (s *Server) registerEnvGuardRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/env-audit", s.handleEnvAudit)
+	mux.HandleFunc("/v1/quarantine-result", s.handleQuarantineResult)
 }
 
 func (s *Server) handleEnvAudit(w http.ResponseWriter, r *http.Request) {
@@ -166,9 +172,13 @@ func (s *Server) buildConfigPayload(vm *registeredVM, policy ClipboardPolicy) ma
 	st := s.envGuard.stateFor(vm.key, false)
 	var env EnvAlignPolicy
 	var auditSeq uint64
+	var qJob QuarantineJob
 	if st != nil {
 		env = st.policy
 		auditSeq = st.auditSeq
+		if st.pendingJob != nil {
+			qJob = *st.pendingJob
+		}
 	}
 	tz := resolveConfigTimezone(vm.guestTimezone, env)
 	langs := ""
@@ -190,6 +200,10 @@ func (s *Server) buildConfigPayload(vm *registeredVM, policy ClipboardPolicy) ma
 		"env_languages":            langs,
 		"env_audit_seq":            auditSeq,
 		"env_align_interval_sec":   interval,
+		"quarantine_job_id":        qJob.JobID,
+		"quarantine_action":        qJob.Action,
+		"quarantine_batch_id":      qJob.BatchID,
+		"quarantine_categories":    strings.Join(qJob.Categories, ","),
 		"webdav_path":              "/dav/" + vm.name + "/",
 		"shared_drives":            enabledDriveLetters(vm),
 		"shared_folders_count":     len(vm.resolvedFolders),

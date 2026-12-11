@@ -16,6 +16,7 @@ import { useTargetDisplay } from '../vmSettings/targetDisplay'
 import { GuestEnvAuditCard } from './GuestEnvAuditCard'
 import { HostDNSRows, type useHostDNS } from './hostDNS'
 import { ProxyEgressCard } from './ProxyEgressCard'
+import { ShieldToolkitCard } from './ShieldToolkitCard'
 
 interface Props {
   locale: Locale
@@ -599,6 +600,14 @@ export const VMInspectorConfig: React.FC<Props> = ({
                 onError={onError}
               />
               <GuestEnvAuditCard
+                locale={locale}
+                vmName={matchedDetail.name}
+                disabled={detailStale || suspended}
+                onCopy={onCopy}
+                onToast={onToast}
+                onError={onError}
+              />
+              <ShieldToolkitCard
                 locale={locale}
                 vmName={matchedDetail.name}
                 disabled={detailStale || suspended}

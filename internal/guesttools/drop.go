@@ -393,7 +393,7 @@ func (s *Server) handleDropFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	serveDropFile(vm.dropDAVHandler.FileSystem, w, r, q.Get("drop_id"), q.Get("path"))
+	serveDropFile(vm.dropDAVHandler.FileSystem, w, r, q.Get("drop_id"), q.Get("path"), s.shouldScrubTransfer(vm.key))
 }
 
 func (s *Server) handleDropEventsPaste(w http.ResponseWriter, r *http.Request) {

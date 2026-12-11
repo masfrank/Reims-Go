@@ -118,7 +118,7 @@ func proxyBridgeSettingsSchema(minPort, maxPort, minOptPort *float64) *plugin.Se
 			"egress_pin_ip", "egress_auto_pin_first_ip",
 			"egress_max_ips_48h", "egress_max_countries_48h",
 			"egress_check_interval_sec", "egress_fail_on_unknown",
-			"env_auto_align_timezone", "env_locale_mode", "env_audit_interval_sec",
+			"env_auto_align_timezone", "env_locale_mode", "env_audit_interval_sec", "transfer_scrub_metadata",
 		},
 		Properties: map[string]plugin.SettingProperty{
 			"override_enabled": {
@@ -386,6 +386,15 @@ func proxyBridgeSettingsSchema(minPort, maxPort, minOptPort *float64) *plugin.Se
 				Minimum:     minOptPort,
 				Maximum:     floatPtr(3600),
 				Default:     300,
+				Effect:      "immediate",
+				Scope:       "both",
+				Group:       "network",
+			},
+			"transfer_scrub_metadata": {
+				Type:        "boolean",
+				Title:       plugin.LocalizedText{ZhCN: "清洗宿客剪切板与拖放文件元数据", EnUS: "Scrub clipboard & dropped file metadata"},
+				Description: plugin.LocalizedText{ZhCN: "仅在安全代理模式下生效：剥离传入客体的 PNG/JPEG EXIF/XMP、PDF 文档属性及零宽字符/BOM（不修改宿主机原文件）", EnUS: "Active under Secure Proxy mode only: strips EXIF/XMP, PDF Info attributes, and zero-width markers in memory before delivery without altering host originals"},
+				Default:     true,
 				Effect:      "immediate",
 				Scope:       "both",
 				Group:       "network",
