@@ -149,13 +149,32 @@ func (s *SidecarSupervisor) EnsureStarted(ctx context.Context) error {
 	s.cur = inst
 	s.capabilities = caps
 	s.lastActivity = time.Now()
-	if s.opts.IdleTimeout > 0 && s.idleCancel == nil {
+	s.syncIdleWatcherLocked(caps)
+	s.mu.Unlock()
+	return nil
+}
+
+func sidecarWantsKeepAlive(caps map[string]any) bool {
+	if caps == nil {
+		return false
+	}
+	v, ok := caps["keepAlive"].(bool)
+	return ok && v
+}
+
+func (s *SidecarSupervisor) syncIdleWatcherLocked(caps map[string]any) {
+	if sidecarWantsKeepAlive(caps) || s.opts.IdleTimeout <= 0 {
+		if s.idleCancel != nil {
+			s.idleCancel()
+			s.idleCancel = nil
+		}
+		return
+	}
+	if s.idleCancel == nil {
 		idleCtx, cancel := context.WithCancel(context.Background())
 		s.idleCancel = cancel
 		go s.idleWatchLoop(idleCtx)
 	}
-	s.mu.Unlock()
-	return nil
 }
 
 func (s *SidecarSupervisor) spawnInstance(ctx context.Context) (*sidecarInstance, map[string]any, error) {
@@ -523,11 +542,7 @@ func (s *SidecarSupervisor) Reload(ctx context.Context) error {
 	s.capabilities = caps
 	s.crashCount = 0
 	s.lastActivity = time.Now()
-	if s.opts.IdleTimeout > 0 && s.idleCancel == nil {
-		idleCtx, cancel := context.WithCancel(context.Background())
-		s.idleCancel = cancel
-		go s.idleWatchLoop(idleCtx)
-	}
+	s.syncIdleWatcherLocked(caps)
 	s.mu.Unlock()
 
 	if old != nil {

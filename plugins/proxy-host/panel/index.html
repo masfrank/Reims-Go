@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Proxy Host</title>
+<style>
+  :root {
+    --surface-0: #ffffff;
+    --surface-1: #f6f7f9;
+    --text: #16181d;
+    --text-2: #5c6370;
+    --border: #dfe3ea;
+    --accent: #007aff;
+    --ok: #1b8a4b;
+    --warn: #b45309;
+    --danger: #b91c1c;
+    --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  [data-appearance="dark"] {
+    --surface-0: #14171c;
+    --surface-1: #1c2028;
+    --text: #eef1f6;
+    --text-2: #9ba3b2;
+    --border: #2c3340;
+    --accent: #3b82f6;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--surface-0);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .stack { display: flex; flex-direction: column; gap: 14px; max-width: 980px; }
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .card-title { font-weight: 600; font-size: 14px; }
+  .hint { color: var(--text-2); font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+  input, select, textarea {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-0);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+  textarea { min-height: 76px; font-family: ui-monospace, Consolas, monospace; resize: vertical; }
+  button {
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface-0);
+    color: var(--text);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); border-color: var(--danger); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+  }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.warn { color: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: var(--danger); border-color: var(--danger); }
+  .banner {
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    font-size: 12.5px;
+  }
+  .banner.err { border-color: var(--danger); color: var(--danger); }
+  .banner.ok { border-color: var(--ok); color: var(--ok); }
+  .list { display: flex; flex-direction: column; gap: 6px; max-height: 290px; overflow: auto; }
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--surface-0);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .item-main { min-width: 0; flex: 1; }
+  .item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item-sub { font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre {
+    margin: 0;
+    padding: 10px;
+    background: var(--surface-0);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    max-height: 220px;
+    overflow: auto;
+    font-size: 11.5px;
+  }
+  .checkline { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+  .checkline input { width: auto; }
+</style>
+</head>
+<body>
+<div class="stack">
+  <div id="statusBanner" class="banner" hidden></div>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" data-i18n="coreTitle"></div>
+        <div class="hint" data-i18n="coreHint"></div>
+      </div>
+      <span id="corePill" class="pill">...</span>
+    </div>
+    <div class="grid-2">
+      <label>
+        <span data-i18n="corePathLabel"></span>
+        <input id="corePath" placeholder="C:\tools\mihomo.exe or mihomo" />
+      </label>
+      <label>
+        <span data-i18n="coreTypeLabel"></span>
+        <select id="coreType">
+          <option value="auto">Auto</option>
+          <option value="mihomo">mihomo (Clash.Meta)</option>
+          <option value="sing-box">sing-box</option>
+        </select>
+      </label>
+      <label>
+        <span data-i18n="portStartLabel"></span>
+        <input id="portStart" type="number" min="1024" max="65535" value="17891" />
+      </label>
+      <label>
+        <span data-i18n="portEndLabel"></span>
+        <input id="portEnd" type="number" min="1024" max="65535" value="17990" />
+      </label>
+      <label>
+        <span data-i18n="fetchProxyLabel"></span>
+        <input id="httpProxy" placeholder="http://127.0.0.1:7890" />
+      </label>
+      <label class="checkline" style="align-self:end; padding-bottom:6px;">
+        <input id="autoStart" type="checkbox" checked />
+        <span data-i18n="autoStartLabel"></span>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <button id="saveCfgBtn" class="primary" data-i18n="saveCfgBtn"></button>
+      <button id="startCoreBtn" data-i18n="startCoreBtn"></button>
+      <button id="reloadCoreBtn" data-i18n="reloadCoreBtn"></button>
+      <button id="stopCoreBtn" class="danger" data-i18n="stopCoreBtn"></button>
+      <button id="previewCfgBtn" data-i18n="previewCfgBtn"></button>
+    </div>
+    <pre id="configPreview" hidden style="margin-top:10px;"></pre>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" data-i18n="subTitle"></div>
+        <div class="hint" data-i18n="subHint"></div>
+      </div>
+      <button id="importFileBtn" data-i18n="importFileBtn"></button>
+    </div>
+    <div class="grid-2">
+      <label>
+        <span data-i18n="subNameLabel"></span>
+        <input id="subName" placeholder="My Feed" />
+      </label>
+      <label>
+        <span data-i18n="subUrlLabel"></span>
+        <input id="subUrl" placeholder="https://example.com/sub" />
+      </label>
+    </div>
+    <label style="margin-top:8px;">
+      <span data-i18n="subRawLabel"></span>
+      <textarea id="subRaw" placeholder="ss://... / vless://... / Base64 / Clash YAML"></textarea>
+    </label>
+    <div class="row" style="margin-top:8px;">
+      <button id="importSubBtn" class="primary" data-i18n="importSubBtn"></button>
+    </div>
+    <div id="subList" class="list" style="margin-top:10px;"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" data-i18n="vmTitle"></div>
+        <div class="hint" data-i18n="vmHint"></div>
+      </div>
+      <div class="row" style="min-width:220px;">
+        <select id="vmSelect"></select>
+        <input id="vmManual" placeholder="VM Name" style="max-width:140px;" />
+      </div>
+    </div>
+    <div id="assignList" class="list"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" data-i18n="nodesTitle"></div>
+        <div class="hint" id="nodesCountHint"></div>
+      </div>
+      <label class="checkline">
+        <input id="hideHighRisk" type="checkbox" checked />
+        <span data-i18n="hideHighRiskLabel"></span>
+      </label>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <input id="nodeSearch" style="flex:2; min-width:160px;" placeholder="Filter..." />
+      <select id="nodeProto" style="flex:1; min-width:110px;">
+        <option value="">All protocols</option>
+        <option value="vless">VLESS</option>
+        <option value="vmess">VMess</option>
+        <option value="trojan">Trojan</option>
+        <option value="ss">Shadowsocks</option>
+        <option value="hysteria2">Hysteria2</option>
+        <option value="socks5">SOCKS5</option>
+        <option value="http">HTTP</option>
+      </select>
+      <button id="refreshNodesBtn" data-i18n="refreshBtn"></button>
+    </div>
+    <div id="nodeList" class="list"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const I18N = {
+    'zh-CN': {
+      coreTitle: '外部代理核心托管（独立进程）',
+      coreHint: '请提供本机已下载的 mihomo 或 sing-box 可执行文件路径；核心崩溃不会影响主程序稳定性',
+      corePathLabel: '核心路径或命令名',
+      coreTypeLabel: '核心类型',
+      portStartLabel: '起始回环端口',
+      portEndLabel: '结束回环端口',
+      fetchProxyLabel: '拉取订阅代理（可选）',
+      autoStartLabel: '启动虚拟机前自动拉起核心',
+      saveCfgBtn: '保存配置',
+      startCoreBtn: '启动核心',
+      reloadCoreBtn: '重载配置',
+      stopCoreBtn: '停止核心',
+      previewCfgBtn: '预览脱敏配置',
+      subTitle: '订阅源管理',
+      subHint: '支持 Base64 / 明文节点链接、Clash/Mihomo YAML 及 sing-box JSON（支持 URL 与本地文件导入）',
+      importFileBtn: '导入本地文件',
+      subNameLabel: '订阅名称（可选）',
+      subUrlLabel: '订阅 URL',
+      subRawLabel: '或直接粘贴订阅文本',
+      importSubBtn: '导入订阅',
+      vmTitle: '虚拟机独立出口端口绑定',
+      vmHint: '选中目标虚拟机后点击下方节点「绑定此虚拟机」，即可分配独占的 127.0.0.1 回环端口',
+      nodesTitle: '可用节点列表',
+      hideHighRiskLabel: '隐藏高风险地区节点（CN/HK/MO/RU 等）',
+      refreshBtn: '刷新列表',
+      running: '运行中 PID ',
+      stopped: '未运行',
+      assignBtn: '绑定此虚拟机',
+      unassignBtn: '解绑',
+      copyBtn: '复制端口',
+      refreshSubBtn: '刷新',
+      delSubBtn: '删除',
+      highRiskTag: '高风险地区',
+      noSubs: '尚未导入订阅',
+      noAssigns: '尚未绑定虚拟机端口（未绑定的虚拟机继续沿用主程序默认直连代理设置）',
+      noNodes: '没有匹配的节点',
+      savedMsg: '配置已保存',
+      importedMsg: '订阅导入成功',
+      assignedMsg: '已分配独立端口并刷新运行配置',
+    },
+    'en-US': {
+      coreTitle: 'External Proxy Core Supervision',
+      coreHint: 'Specify your local mihomo or sing-box executable path; external core runs isolated from the host',
+      corePathLabel: 'Core Executable Path / Command',
+      coreTypeLabel: 'Core Flavor',
+      portStartLabel: 'Loopback Port Start',
+      portEndLabel: 'Loopback Port End',
+      fetchProxyLabel: 'Subscription Fetch Proxy (Optional)',
+      autoStartLabel: 'Auto-start core when resolving VM proxy',
+      saveCfgBtn: 'Save Config',
+      startCoreBtn: 'Start Core',
+      reloadCoreBtn: 'Reload Core',
+      stopCoreBtn: 'Stop Core',
+      previewCfgBtn: 'Preview Redacted Config',
+      subTitle: 'Subscriptions',
+      subHint: 'Supports Base64/plain URIs, Clash/Mihomo YAML, and sing-box JSON from URL or local files',
+      importFileBtn: 'Import File',
+      subNameLabel: 'Feed Name (Optional)',
+      subUrlLabel: 'Subscription URL',
+      subRawLabel: 'Or Paste Subscription Content',
+      importSubBtn: 'Import Subscription',
+      vmTitle: 'Per-VM Dedicated Outbound Ports',
+      vmHint: 'Select a target VM and assign a node below to bind an isolated 127.0.0.1 SOCKS5 port',
+      nodesTitle: 'Nodes',
+      hideHighRiskLabel: 'Hide high-risk regions (CN/HK/MO/RU/...)',
+      refreshBtn: 'Refresh',
+      running: 'Running PID ',
+      stopped: 'Stopped',
+      assignBtn: 'Assign to VM',
+      unassignBtn: 'Unassign',
+      copyBtn: 'Copy Address',
+      refreshSubBtn: 'Refresh',
+      delSubBtn: 'Remove',
+      highRiskTag: 'High-risk region',
+      noSubs: 'No subscriptions imported yet',
+      noAssigns: 'No per-VM bindings yet (unassigned VMs keep using default host proxy settings)',
+      noNodes: 'No matching nodes',
+      savedMsg: 'Configuration saved',
+      importedMsg: 'Subscription imported',
+      assignedMsg: 'Dedicated port assigned',
+    }
+  };
+
+  let curLocale = 'en-US';
+  let seq = 0;
+  const pending = new Map();
+
+  function dict() {
+    return curLocale.toLowerCase().startsWith('zh') ? I18N['zh-CN'] : I18N['en-US'];
+  }
+
+  function applyTexts() {
+    const d = dict();
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const k = el.getAttribute('data-i18n');
+      if (d[k]) el.textContent = d[k];
+    });
+  }
+
+  function applyTheme(data) {
+    if (!data) return;
+    if (data.appearance) document.documentElement.setAttribute('data-appearance', data.appearance);
+    if (data.locale) curLocale = data.locale;
+    if (data.tokens && typeof data.tokens === 'object') {
+      for (const [k, v] of Object.entries(data.tokens)) {
+        if (v) document.documentElement.style.setProperty(k, v);
+      }
+    }
+    applyTexts();
+  }
+
+  function showBanner(msg, kind) {
+    const el = document.getElementById('statusBanner');
+    if (!msg) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.className = 'banner ' + (kind === 'err' ? 'err' : kind === 'ok' ? 'ok' : '');
+    el.textContent = msg;
+  }
+
+  function rpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = 'rpc-' + (++seq);
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ type: 'reims:rpc', id, method, params: params || {} }, '*');
+    });
+  }
+
+  function invoke(command, args) {
+    return rpc('command.invoke', { command, args: args || {} });
+  }
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'reims:rpc-result' && typeof msg.id === 'string') {
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.result);
+      else p.reject(new Error(msg.error || 'RPC error'));
+      return;
+    }
+    if (msg.type === 'reims:theme') applyTheme(msg);
+    else if (msg.type === 'reims:event' && msg.event === 'theme.changed') applyTheme(msg.data);
+    else if (msg.type === 'reims:event' && msg.event === 'locale.changed') applyTheme(msg.data);
+  });
+
+  function clearEl(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function targetVM() {
+    const manual = document.getElementById('vmManual').value.trim();
+    if (manual) return manual;
+    return document.getElementById('vmSelect').value.trim();
+  }
+
+  function renderStatus(st) {
+    const d = dict();
+    const cfg = st.config || {};
+    document.getElementById('corePath').value = cfg.core_path || '';
+    document.getElementById('coreType').value = cfg.core_type || 'auto';
+    document.getElementById('portStart').value = cfg.port_start || 17891;
+    document.getElementById('portEnd').value = cfg.port_end || 17990;
+    document.getElementById('httpProxy').value = cfg.http_proxy || '';
+    document.getElementById('autoStart').checked = cfg.auto_start !== false;
+
+    const core = st.core || {};
+    const pill = document.getElementById('corePill');
+    if (core.running) {
+      pill.className = 'pill ok';
+      pill.textContent = (core.core_type || 'core') + ' · ' + d.running + core.pid;
+    } else if (core.last_error) {
+      pill.className = 'pill bad';
+      pill.textContent = d.stopped + ': ' + core.last_error;
+    } else {
+      pill.className = 'pill';
+      pill.textContent = (core.core_type || 'auto') + ' · ' + d.stopped;
+    }
+
+    const subList = document.getElementById('subList');
+    clearEl(subList);
+    const subs = st.subscriptions || [];
+    if (subs.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = d.noSubs;
+      subList.appendChild(empty);
+    }
+    for (const sub of subs) {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      title.textContent = sub.name + ' (' + sub.node_count + ')';
+      const info = document.createElement('div');
+      info.className = 'item-sub';
+      info.textContent = [sub.format, sub.url || 'inline'].filter(Boolean).join(' · ');
+      main.appendChild(title);
+      main.appendChild(info);
+      const btns = document.createElement('div');
+      btns.className = 'row';
+      if (sub.url) {
+        const refBtn = document.createElement('button');
+        refBtn.textContent = d.refreshSubBtn;
+        refBtn.addEventListener('click', () => runAction(() => invoke('refresh_subscription', { id: sub.id }), true));
+        btns.appendChild(refBtn);
+      }
+      const delBtn = document.createElement('button');
+      delBtn.className = 'danger';
+      delBtn.textContent = d.delSubBtn;
+      delBtn.addEventListener('click', () => runAction(() => invoke('remove_subscription', { id: sub.id }), true));
+      btns.appendChild(delBtn);
+      row.appendChild(main);
+      row.appendChild(btns);
+      subList.appendChild(row);
+    }
+
+    const assignList = document.getElementById('assignList');
+    clearEl(assignList);
+    const assigns = st.assignments || [];
+    if (assigns.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = d.noAssigns;
+      assignList.appendChild(empty);
+    }
+    for (const a of assigns) {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      title.textContent = a.vm_name + ' -> socks5://127.0.0.1:' + a.local_port;
+      const subLine = document.createElement('div');
+      subLine.className = 'item-sub';
+      subLine.textContent = [a.node_name, a.country].filter(Boolean).join(' · ');
+      main.appendChild(title);
+      main.appendChild(subLine);
+      const btns = document.createElement('div');
+      btns.className = 'row';
+      const copyBtn = document.createElement('button');
+      copyBtn.textContent = d.copyBtn;
+      copyBtn.addEventListener('click', () => runAction(() => rpc('ui.copy', { text: '127.0.0.1:' + a.local_port }), false));
+      const unBtn = document.createElement('button');
+      unBtn.className = 'danger';
+      unBtn.textContent = d.unassignBtn;
+      unBtn.addEventListener('click', () => runAction(() => invoke('unassign_vm', { vm: a.vm_name }), true));
+      btns.appendChild(copyBtn);
+      btns.appendChild(unBtn);
+      row.appendChild(main);
+      row.appendChild(btns);
+      assignList.appendChild(row);
+    }
+  }
+
+  function renderNodes(res) {
+    const d = dict();
+    const list = document.getElementById('nodeList');
+    clearEl(list);
+    const nodes = res.nodes || [];
+    document.getElementById('nodesCountHint').textContent = String(res.total || nodes.length) + ' nodes';
+    if (nodes.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = d.noNodes;
+      list.appendChild(empty);
+      return;
+    }
+    for (const n of nodes) {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      const title = document.createElement('div');
+      title.className = 'item-title';
+      title.textContent = n.name;
+      const sub = document.createElement('div');
+      sub.className = 'item-sub';
+      sub.textContent = [n.protocol.toUpperCase(), n.server + ':' + n.port, n.country || '?', n.high_risk ? d.highRiskTag : ''].filter(Boolean).join(' · ');
+      main.appendChild(title);
+      main.appendChild(sub);
+      const assignBtn = document.createElement('button');
+      assignBtn.className = 'primary';
+      assignBtn.textContent = d.assignBtn;
+      assignBtn.addEventListener('click', () => {
+        const vm = targetVM();
+        if (!vm) {
+          showBanner('Select or enter a VM name first', 'err');
+          return;
+        }
+        runAction(async () => {
+          const out = await invoke('assign_vm', { vm, node_id: n.id });
+          if (out && out.warning) showBanner(out.warning, 'err');
+          else showBanner(d.assignedMsg, 'ok');
+        }, true);
+      });
+      row.appendChild(main);
+      row.appendChild(assignBtn);
+      list.appendChild(row);
+    }
+  }
+
+  async function refreshNodes() {
+    const res = await invoke('list_nodes', {
+      query: document.getElementById('nodeSearch').value,
+      protocol: document.getElementById('nodeProto').value,
+      exclude_high_risk: document.getElementById('hideHighRisk').checked,
+    });
+    renderNodes(res || {});
+  }
+
+  async function refreshAll() {
+    const st = await invoke('status');
+    renderStatus(st || {});
+    await refreshNodes();
+  }
+
+  async function loadVMs() {
+    try {
+      const vms = await rpc('vm.list');
+      const sel = document.getElementById('vmSelect');
+      const prev = sel.value;
+      clearEl(sel);
+      if (Array.isArray(vms)) {
+        for (const v of vms) {
+          const opt = document.createElement('option');
+          opt.value = v.name;
+          opt.textContent = v.name + (v.state ? ' (' + v.state + ')' : '');
+          sel.appendChild(opt);
+        }
+      }
+      if (prev) sel.value = prev;
+    } catch (err) {
+      console.warn('[proxy-host] vm.list failed:', err);
+    }
+  }
+
+  async function runAction(fn, reload) {
+    try {
+      await fn();
+      if (reload) await refreshAll();
+    } catch (err) {
+      console.warn('[proxy-host] action failed:', err);
+      showBanner(err && err.message ? err.message : String(err), 'err');
+    }
+  }
+
+  document.getElementById('saveCfgBtn').addEventListener('click', () => runAction(async () => {
+    await invoke('configure', {
+      core_path: document.getElementById('corePath').value,
+      core_type: document.getElementById('coreType').value,
+      port_start: Number(document.getElementById('portStart').value),
+      port_end: Number(document.getElementById('portEnd').value),
+      http_proxy: document.getElementById('httpProxy').value,
+      auto_start: document.getElementById('autoStart').checked,
+    });
+    showBanner(dict().savedMsg, 'ok');
+  }, true));
+
+  document.getElementById('startCoreBtn').addEventListener('click', () => runAction(() => invoke('start_core'), true));
+  document.getElementById('reloadCoreBtn').addEventListener('click', () => runAction(() => invoke('reload_core'), true));
+  document.getElementById('stopCoreBtn').addEventListener('click', () => runAction(() => invoke('stop_core'), true));
+
+  document.getElementById('previewCfgBtn').addEventListener('click', () => runAction(async () => {
+    const out = await invoke('preview_config');
+    const pre = document.getElementById('configPreview');
+    pre.hidden = false;
+    pre.textContent = (out && out.content) || '';
+  }, false));
+
+  document.getElementById('importSubBtn').addEventListener('click', () => runAction(async () => {
+    await invoke('import_subscription', {
+      name: document.getElementById('subName').value,
+      url: document.getElementById('subUrl').value,
+      content: document.getElementById('subRaw').value,
+    });
+    document.getElementById('subUrl').value = '';
+    document.getElementById('subRaw').value = '';
+    showBanner(dict().importedMsg, 'ok');
+  }, true));
+
+  document.getElementById('importFileBtn').addEventListener('click', () => runAction(async () => {
+    const pick = await rpc('file.pick', { title: 'Import Subscription', pattern: '*.yaml;*.yml;*.txt;*.json;*.conf' });
+    if (!pick || pick.canceled || !pick.id) return;
+    const read = await rpc('file.read', { id: pick.id, encoding: 'utf8' });
+    await invoke('import_subscription', { name: pick.name || 'Imported File', content: read.data });
+    showBanner(dict().importedMsg, 'ok');
+  }, true));
+
+  document.getElementById('refreshNodesBtn').addEventListener('click', () => runAction(refreshNodes, false));
+  document.getElementById('hideHighRisk').addEventListener('change', () => runAction(refreshNodes, false));
+  document.getElementById('nodeProto').addEventListener('change', () => runAction(refreshNodes, false));
+  document.getElementById('nodeSearch').addEventListener('input', () => runAction(refreshNodes, false));
+
+  applyTexts();
+  runAction(async () => {
+    const hello = await rpc('hello');
+    applyTheme(hello);
+    await loadVMs();
+    await refreshAll();
+  }, false);
+})();
+</script>
+</body>
+</html>

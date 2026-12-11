@@ -190,7 +190,9 @@ func (a *App) resolveProxyRuntimeConfig(vmName string) (proxybridge.RuntimeConfi
 	globalCfg := runtimeConfigFromSettingsMap(globalMap, globalPass, globalRelayPass)
 
 	cfg := globalCfg
+	hasVMOverride := false
 	if scopeKey, ok := a.proxyVMOverrideScope(mgr, vmName); ok {
+		hasVMOverride = true
 		vmMap := mgr.GetSettings(builtin.IDProxyBridge, scopeKey, false)
 		cfg = runtimeConfigFromSettingsMap(vmMap, "", "")
 
@@ -218,6 +220,19 @@ func (a *App) resolveProxyRuntimeConfig(vmName string) (proxybridge.RuntimeConfi
 			cfg.RelayPassword = globalRelayPass
 		default:
 			cfg.RelayPassword = ""
+		}
+	}
+	if !hasVMOverride {
+		ep, assigned, pErr := a.resolveExternalProxyProvider(a.baseCtx(), mgr, vmName)
+		if pErr != nil {
+			return proxybridge.RuntimeConfig{}, pErr
+		}
+		if assigned {
+			cfg.ProxyType = ep.ProxyType
+			cfg.Host = ep.ProxyHost
+			cfg.Port = ep.ProxyPort
+			cfg.Username = ""
+			cfg.Password = ""
 		}
 	}
 

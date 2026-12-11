@@ -800,7 +800,7 @@ func (a *App) InvokePluginCommand(pluginID, commandID string, args map[string]an
 	if mgr == nil {
 		return nil, errors.New("plugin manager not initialized")
 	}
-	return mgr.Registry().InvokeCommand(context.Background(), pluginID, commandID, args)
+	return a.invokePluginCommandWithSync(mgr, pluginID, commandID, args)
 }
 
 func (a *App) GetActiveTheme() plugin.ActiveThemePayload {
@@ -1286,7 +1286,7 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 		cmdID, _ := params["command"].(string)
 		cmdArgs, _ := params["args"].(map[string]any)
 		mgr.Broker().Audit(pluginID, "PANEL_CMD", cmdID)
-		return mgr.Registry().InvokeCommand(context.Background(), pluginID, cmdID, cmdArgs)
+		return a.invokePluginCommandWithSync(mgr, pluginID, cmdID, cmdArgs)
 	case "ui.confirm":
 		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
 			return nil, err
