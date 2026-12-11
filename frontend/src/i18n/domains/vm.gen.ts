@@ -434,7 +434,7 @@ export const vmZh: Record<string, string> = {
   "shieldDerivePortHint": "配合支持多端口分流节点的客户端，为不同账号虚拟机分配独立出口端口",
   "shieldDerivePortLabel": "独立代理端口（可选，0 为继承全局端口）",
   "shieldDeriveSub": "通过写时复制（CoW）瞬间克隆系统盘，自动轮换序列号 / MLB / UUID / ROM / 网卡 MAC，绑定独立安全代理并清空出口历史。",
-  "shieldDeriveSuccess": "已成功派生隔离环境 {name}",
+  "shieldDeriveSuccess": "已派生隔离环境 {name}",
   "shieldDeriveTitle": "从当前虚拟机派生新账号环境",
   "shieldMetadataScrubOff": "元数据清洗已关闭",
   "shieldMetadataScrubOn": "元数据清洗已启用",

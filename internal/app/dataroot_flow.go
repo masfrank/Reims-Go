@@ -253,6 +253,7 @@ func (a *App) resetDataRootCaches() {
 	a.hostAPISvc().ResetPluginFiles()
 	a.resetVMActivity()
 	cancelPluginTasks("")
+	a.resetManagedProxyOnDataRootChange()
 }
 
 // copyUserPreferences carries every non-folder-scoped user setting into a fresh

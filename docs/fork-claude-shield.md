@@ -1,6 +1,6 @@
 # 分支同步与隔离防泄露架构规范
 
-本仓库作为独立衍生分支持续跟进上游主线，面向在 macOS 虚拟机中运行 Anthropic Claude 的场景，提供纯 Go 用户态代理网关、防泄露门禁与客体环境一致性增强能力。架构与基础约束沿用[系统架构](architecture.md)、[网络管理](networking.md)、[插件系统架构](plugin-architecture.md)与[测试](testing.md)。
+本仓库作为独立衍生分支持续跟进上游主线，面向在 macOS 虚拟机中运行 Anthropic Claude 的场景，提供纯 Go 用户态代理网关、防泄露门禁与客体环境一致性增强能力。架构与基础约束沿用[协作与仓库规范](../AGENTS.md)与[架构决策索引](adr/README.md)。
 
 ## 上游追踪与同步流程
 

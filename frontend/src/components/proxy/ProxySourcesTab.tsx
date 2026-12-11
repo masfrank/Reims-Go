@@ -5,6 +5,7 @@ import { type I18nKey, t } from '../../i18n'
 import type { ManagedProxyNodeIssue, ManagedProxySource, ManagedProxyStatus } from '../../lib/managedProxyTypes'
 import type { Locale } from '../../types'
 import { Button } from '../../ui/controls'
+import { PopupSelect } from '../../ui/settings'
 import type { ToastInput } from '../../ui/toast'
 import { api } from '../../wails'
 import { LocalConfigImportSection } from './LocalConfigImportSection'
@@ -220,13 +221,19 @@ export const ProxySourcesTab: React.FC<Props> = ({
                         </div>
                         <div className="mp-field">
                           <label className="mp-field-label">{tr('mpSourceInterval')}</label>
-                          <select className="mp-select" value={editInterval} onChange={(e) => setEditInterval(Number(e.target.value))}>
-                            <option value={0}>{tr('mpIntervalManual')}</option>
-                            <option value={1}>{tr('mpInterval1h')}</option>
-                            <option value={6}>{tr('mpInterval6h')}</option>
-                            <option value={24}>{tr('mpInterval24h')}</option>
-                            <option value={168}>{tr('mpInterval7d')}</option>
-                          </select>
+                          <PopupSelect
+                            wide
+                            label={tr('mpSourceInterval')}
+                            value={String(editInterval)}
+                            onChange={(v) => setEditInterval(Number(v))}
+                            options={[
+                              { value: '0', label: tr('mpIntervalManual') },
+                              { value: '1', label: tr('mpInterval1h') },
+                              { value: '6', label: tr('mpInterval6h') },
+                              { value: '24', label: tr('mpInterval24h') },
+                              { value: '168', label: tr('mpInterval7d') },
+                            ]}
+                          />
                         </div>
                       </>
                     )}

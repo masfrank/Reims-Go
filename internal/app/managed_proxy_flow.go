@@ -171,6 +171,20 @@ func (a *App) stopManagedProxyOnShutdown() {
 	}
 }
 
+func (a *App) resetManagedProxyOnDataRootChange() {
+	a.managedProxyMu.Lock()
+	mgr := a.managedProxy
+	a.managedProxy = nil
+	a.managedProxyRoot = ""
+	a.managedProxyManuallyStopped = false
+	a.pendingProxyRefresh = nil
+	a.managedProxyMu.Unlock()
+	if mgr != nil {
+		_ = mgr.Stop()
+	}
+	a.emit("reims:proxy-updated", true)
+}
+
 func (a *App) runManagedProxyLoops(ctx context.Context) {
 	healthTicker := time.NewTicker(5 * time.Second)
 	refreshTicker := time.NewTicker(10 * time.Minute)

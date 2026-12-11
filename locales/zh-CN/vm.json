@@ -440,7 +440,7 @@
   "shieldDerivePortLabel": "独立代理端口（可选，0 为继承全局端口）",
   "shieldDerivePortHint": "配合支持多端口分流节点的客户端，为不同账号虚拟机分配独立出口端口",
   "shieldDeriveConfirm": "开始派生克隆",
-  "shieldDeriveSuccess": "已成功派生隔离环境 {name}",
+  "shieldDeriveSuccess": "已派生隔离环境 {name}",
   "shieldQuarantineTitle": "可恢复缓存隔离清理",
   "shieldQuarantinePrivacyHint": "仅经确认后将指定白名单缓存移至 ~/.reims-quarantine/<批次>，带回执且支持按批次一键恢复；绝不删除或触碰项目源码、.git 与历史对话。",
   "shieldQuarantineRunBtn": "执行隔离清理…",

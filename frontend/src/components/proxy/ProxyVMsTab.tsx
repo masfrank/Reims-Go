@@ -4,6 +4,7 @@ import '../../i18n/domains/vm.gen'
 import { type I18nKey, t } from '../../i18n'
 import type { ManagedProxyStatus, ManagedProxyVMRoute } from '../../lib/managedProxyTypes'
 import type { Locale, VMListItem } from '../../types'
+import { PopupSelect } from '../../ui/settings'
 import type { ToastInput } from '../../ui/toast'
 import { api } from '../../wails'
 import type { NodeWithSource } from './proxyRegion'
@@ -72,19 +73,21 @@ export const ProxyVMsTab: React.FC<Props> = ({
                     {currentId ? tr('mpVMDedicated') : tr('mpVMFollowGlobal')}
                   </span>
                 </div>
-                <select
-                  className="mp-select mp-input-sm"
+                <PopupSelect
+                  label={label}
                   value={currentId}
                   disabled={!status?.core_available || busyVM === vm.name}
-                  onChange={(e) => void handleAssign(vm.name, e.target.value)}
-                >
-                  <option value="">{tr('mpVMFollowGlobal')}</option>
-                  {allNodes.map((item) => (
-                    <option key={item.node.id} value={item.node.id} disabled={Boolean(item.node.blocked_reason)}>
-                      {item.sourceName} · {item.node.name} ({item.node.type})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => void handleAssign(vm.name, v)}
+                  options={[
+                    { value: '', label: tr('mpVMFollowGlobal') },
+                    ...allNodes.map((item) => ({
+                      value: item.node.id,
+                      label: `${item.sourceName} · ${item.node.name}`,
+                      detail: item.node.type,
+                      disabled: Boolean(item.node.blocked_reason),
+                    })),
+                  ]}
+                />
               </div>
             )
           })}

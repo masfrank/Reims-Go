@@ -5,7 +5,7 @@ import { type I18nKey, t } from '../../i18n'
 import type { ManagedProxyStatus } from '../../lib/managedProxyTypes'
 import type { Locale } from '../../types'
 import { Button } from '../../ui/controls'
-import { Segmented } from '../../ui/settings'
+import { Segmented, PopupSelect } from '../../ui/settings'
 import type { ToastInput } from '../../ui/toast'
 import { api } from '../../wails'
 import { isLocalListenerHost } from './proxyRoute'
@@ -193,17 +193,19 @@ export const ProxySourceForm: React.FC<Props> = ({
         {mode === 'url' && (
           <div className="mp-field">
             <label className="mp-field-label">{tr('mpSourceInterval')}</label>
-            <select
-              className="mp-select"
-              value={intervalHours}
-              onChange={(e) => setIntervalHours(Number(e.target.value))}
-            >
-              <option value={0}>{tr('mpIntervalManual')}</option>
-              <option value={1}>{tr('mpInterval1h')}</option>
-              <option value={6}>{tr('mpInterval6h')}</option>
-              <option value={24}>{tr('mpInterval24h')}</option>
-              <option value={168}>{tr('mpInterval7d')}</option>
-            </select>
+            <PopupSelect
+              wide
+              label={tr('mpSourceInterval')}
+              value={String(intervalHours)}
+              onChange={(v) => setIntervalHours(Number(v))}
+              options={[
+                { value: '0', label: tr('mpIntervalManual') },
+                { value: '1', label: tr('mpInterval1h') },
+                { value: '6', label: tr('mpInterval6h') },
+                { value: '24', label: tr('mpInterval24h') },
+                { value: '168', label: tr('mpInterval7d') },
+              ]}
+            />
           </div>
         )}
       </div>
@@ -257,11 +259,17 @@ export const ProxySourceForm: React.FC<Props> = ({
           <div className="mp-grid-2">
             <div className="mp-field">
               <label className="mp-field-label">{tr('mpManualProto')}</label>
-              <select className="mp-select" value={proto} onChange={(e) => setProto(e.target.value as ManualProto)}>
-                <option value="socks5">SOCKS5</option>
-                <option value="http">HTTP / HTTPS</option>
-                <option value="ssh">SSH Tunnel</option>
-              </select>
+              <PopupSelect<ManualProto>
+                wide
+                label={tr('mpManualProto')}
+                value={proto}
+                onChange={setProto}
+                options={[
+                  { value: 'socks5', label: 'SOCKS5' },
+                  { value: 'http', label: 'HTTP / HTTPS' },
+                  { value: 'ssh', label: 'SSH Tunnel' },
+                ]}
+              />
             </div>
             <div className="mp-field">
               <label className="mp-field-label">{tr('mpManualHost')}</label>

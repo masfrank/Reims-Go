@@ -144,7 +144,6 @@
 }
 
 .mp-input,
-.mp-select,
 .mp-textarea {
   width: 100%;
   background: var(--surface-input);

@@ -5,7 +5,7 @@ import { type I18nKey, t } from '../../i18n'
 import type { ManagedProxyResolvedHop, ManagedProxyRouteHop, ManagedProxyStatus } from '../../lib/managedProxyTypes'
 import type { Locale } from '../../types'
 import { Button } from '../../ui/controls'
-import { Segmented } from '../../ui/settings'
+import { PopupSelect, Segmented } from '../../ui/settings'
 import type { ToastInput } from '../../ui/toast'
 import { api } from '../../wails'
 import type { NodeWithSource } from './proxyRegion'
@@ -209,55 +209,61 @@ export const ProxyRouteBuilder: React.FC<Props> = ({
             </div>
 
             {mode === 'node' && (
-              <select
-                className="mp-select"
-                value={hop.node_id ?? ''}
-                onChange={(e) => updateHop(idx, nodeHop(e.target.value))}
-              >
-                <option value="">—</option>
-                {allNodes.map((item) => (
-                  <option key={item.node.id} value={item.node.id} disabled={Boolean(item.node.blocked_reason)}>
-                    {item.sourceName} · {item.node.name} ({item.node.type})
-                  </option>
-                ))}
-              </select>
+              <PopupSelect
+                wide
+                label={isExit ? tr('mpHopExitTag') : tr('mpHopRelayTag', { n: idx + 1 })}
+                value={hop.node_id || undefined}
+                placeholder="—"
+                onChange={(v) => updateHop(idx, nodeHop(v))}
+                options={allNodes.map((item) => ({
+                  value: item.node.id,
+                  label: `${item.sourceName} · ${item.node.name}`,
+                  detail: item.node.type,
+                  disabled: Boolean(item.node.blocked_reason),
+                }))}
+              />
             )}
 
             {mode === 'source' && hop.relay && (
               <div className="mp-grid-2">
-                <select
-                  className="mp-select"
-                  value={hop.relay.source_id ?? ''}
-                  onChange={(e) => updateHop(idx, sourceRelayHop(e.target.value, normalizeRelayStrategy(hop.relay?.strategy)))}
-                >
-                  {sources.map((src) => (
-                    <option key={src.id} value={src.id}>
-                      {src.name} ({src.nodes.length})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="mp-select"
+                <PopupSelect
+                  wide
+                  label={tr('mpHopTypeSource')}
+                  value={hop.relay.source_id || undefined}
+                  placeholder="—"
+                  onChange={(v) => updateHop(idx, sourceRelayHop(v, normalizeRelayStrategy(hop.relay?.strategy)))}
+                  options={sources.map((src) => ({
+                    value: src.id,
+                    label: src.name,
+                    detail: String(src.nodes.length),
+                  }))}
+                />
+                <PopupSelect
+                  wide
+                  label={tr('mpStrategyFallback')}
                   value={normalizeRelayStrategy(hop.relay.strategy)}
-                  onChange={(e) => updateHop(idx, sourceRelayHop(hop.relay?.source_id ?? '', normalizeRelayStrategy(e.target.value)))}
-                >
-                  <option value="fallback">{tr('mpStrategyFallback')}</option>
-                  <option value="url-test">{tr('mpStrategyUrlTest')}</option>
-                </select>
+                  onChange={(v) => updateHop(idx, sourceRelayHop(hop.relay?.source_id ?? '', normalizeRelayStrategy(v)))}
+                  options={[
+                    { value: 'fallback', label: tr('mpStrategyFallback') },
+                    { value: 'url-test', label: tr('mpStrategyUrlTest') },
+                  ]}
+                />
               </div>
             )}
 
             {mode === 'custom' && hop.relay && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div className="mp-grid-2">
-                  <select
-                    className="mp-select"
+                  <PopupSelect
+                    wide
+                    label={tr('mpStrategyFallback')}
                     value={normalizeRelayStrategy(hop.relay.strategy)}
-                    onChange={(e) => updateHop(idx, customRelayHop(hop.relay?.node_ids ?? [], normalizeRelayStrategy(e.target.value)))}
-                  >
-                    <option value="fallback">{tr('mpStrategyFallback')}</option>
-                    <option value="url-test">{tr('mpStrategyUrlTest')}</option>
-                  </select>
+                    onChange={(v) => updateHop(idx, customRelayHop(hop.relay?.node_ids ?? [], normalizeRelayStrategy(v)))}
+                    options={[
+                      { value: 'fallback', label: tr('mpStrategyFallback') },
+                      { value: 'url-test', label: tr('mpStrategyUrlTest') },
+                    ]}
+                  />
                   <input
                     className="mp-input"
                     value={candFilter}
