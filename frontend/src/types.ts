@@ -211,6 +211,9 @@ export interface GuestEnvRegionProfile {
   locale?: string
   languages?: string[] | null
   measurement?: string
+  temperature_unit?: string
+  force_24h_time?: boolean
+  collation_order?: string
 }
 interface GuestEnvToolVersion {
   name: string
@@ -226,6 +229,7 @@ export interface GuestEnvAuditCheck {
 export interface GuestEnvTelemetry {
   reported_at?: number
   agent_version?: number
+  audit_seq?: number
   guest_unix_sec?: number
   timezone?: string
   auto_timezone?: boolean
@@ -235,6 +239,9 @@ export interface GuestEnvTelemetry {
   chinese_fonts?: string[] | null
   env_leaks?: string[] | null
   tool_versions?: GuestEnvToolVersion[] | null
+  computer_name?: string
+  local_host_name?: string
+  host_name?: string
   locale_applied?: string
   locale_error?: string
   clock_skew_sec?: number

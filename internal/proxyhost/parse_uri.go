@@ -142,7 +142,7 @@ func parseSSURI(line string) (ProxyNode, error) {
 	body := line[len("ss://"):]
 	name := ""
 	if idx := strings.IndexByte(body, '#'); idx >= 0 {
-		if decName, err := url.QueryUnescape(body[idx+1:]); err == nil {
+		if decName, err := url.PathUnescape(body[idx+1:]); err == nil {
 			name = decName
 		} else {
 			name = body[idx+1:]
@@ -165,13 +165,16 @@ func parseSSURI(line string) (ProxyNode, error) {
 		hostPort = body[atIdx+1:]
 		if dec, err := decodeBase64Flexible(left); err == nil && strings.Contains(string(dec), ":") {
 			userInfo = string(dec)
-		} else if unesc, err := url.QueryUnescape(left); err == nil {
+		} else if unesc, err := url.PathUnescape(left); err == nil {
 			userInfo = unesc
 		} else {
 			userInfo = left
 		}
 	} else {
 		dec, err := decodeBase64Flexible(body)
+		if err != nil && strings.HasSuffix(body, "/") {
+			dec, err = decodeBase64Flexible(strings.TrimSuffix(body, "/"))
+		}
 		if err != nil {
 			return ProxyNode{}, fmt.Errorf("invalid ss URI encoding")
 		}
@@ -183,6 +186,7 @@ func parseSSURI(line string) (ProxyNode, error) {
 		userInfo = full[:atIdx]
 		hostPort = full[atIdx+1:]
 	}
+	hostPort = strings.TrimSuffix(strings.TrimSpace(hostPort), "/")
 
 	method, pass, ok := strings.Cut(userInfo, ":")
 	if !ok || strings.TrimSpace(method) == "" {
@@ -320,12 +324,16 @@ func parseTrojanURI(line string) (ProxyNode, error) {
 		netKind = "tcp"
 	}
 	skipVerify, _ := parseFlexibleBool(q.Get("allowInsecure"))
+	pass := u.User.Username()
+	if p, has := u.User.Password(); has {
+		pass = pass + ":" + p
+	}
 	node := ProxyNode{
 		Name:            u.Fragment,
 		Protocol:        "trojan",
 		Server:          u.Hostname(),
 		Port:            port,
-		Password:        u.User.Username(),
+		Password:        pass,
 		Network:         netKind,
 		TLS:             true,
 		SNI:             q.Get("sni"),
@@ -352,10 +360,13 @@ func parseHysteria2URI(line string) (ProxyNode, error) {
 		return ProxyNode{}, err
 	}
 	port, _ := strconv.Atoi(u.Port())
+	if port == 0 {
+		port = 443
+	}
 	q := u.Query()
 	skipVerify, _ := parseFlexibleBool(q.Get("insecure"))
 	pass := u.User.Username()
-	if p, has := u.User.Password(); has && p != "" {
+	if p, has := u.User.Password(); has {
 		pass = pass + ":" + p
 	}
 	node := ProxyNode{

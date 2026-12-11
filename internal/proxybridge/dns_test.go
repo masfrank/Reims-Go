@@ -236,3 +236,40 @@ func TestDNSResolverModesAndHardening(t *testing.T) {
 		}
 	})
 }
+
+func TestDNSPhase6HardeningAndAllowLANPolicy(t *testing.T) {
+	if dom, err := ValidateDomain("_dmarc.example.com"); err != nil || dom != "_dmarc.example.com" {
+		t.Fatalf("expected underscore DNS label allowed, got (%q, %v)", dom, err)
+	}
+	for _, blocked := range []string{"_dns.resolver.arpa", "nas.lan", "box.localdomain", "intranet.corp", "printer.home", "10.in-addr.arpa"} {
+		if _, err := ValidateDomain(blocked); err == nil {
+			t.Errorf("ValidateDomain(%q) unexpectedly passed", blocked)
+		}
+	}
+	if !IsBlockedLANIP(netip.MustParseAddr("192.168.1.50")) || IsAlwaysBlockedIP(netip.MustParseAddr("192.168.1.50")) {
+		t.Fatal("RFC1918 192.168.1.50 must be LAN-blocked only, not always-blocked")
+	}
+	for _, critical := range []string{"127.0.0.1", "169.254.169.254", "0.0.0.0", "198.18.0.5"} {
+		if !IsAlwaysBlockedIP(netip.MustParseAddr(critical)) {
+			t.Errorf("IsAlwaysBlockedIP(%s) = false, want true", critical)
+		}
+	}
+
+	r := newDNSResolver(RuntimeConfig{ProxyType: "socks5", Host: "127.0.0.1", Port: 1080, DNSMode: "fake_ip"}, NewDialer(RuntimeConfig{Host: "127.0.0.1", Port: 1080}))
+	if svcb := unpackResp(t, r.HandlePacket(context.Background(), packQuery(t, "api.anthropic.com", dns.TypeSVCB), maxUDPDNSBytes)); svcb.Rcode != dns.RcodeSuccess || len(svcb.Answer) != 0 {
+		t.Fatalf("expected SVCB suppressed (NOERROR empty), got rcode=%d answers=%d", svcb.Rcode, len(svcb.Answer))
+	}
+	_ = unpackResp(t, r.HandlePacket(context.Background(), packQuery(t, "cache-reset.example", dns.TypeA), maxUDPDNSBytes))
+	r.mu.Lock()
+	r.cache[dnsCacheKey{epoch: r.epoch, qname: "cache-reset.example", qtype: dns.TypeA}] = dnsCacheEntry{expires: time.Now().Add(time.Minute)}
+	prevEpoch := r.epoch
+	r.mu.Unlock()
+	r.FlushCache()
+	r.mu.Lock()
+	afterEpoch := r.epoch
+	cacheLen := len(r.cache)
+	r.mu.Unlock()
+	if afterEpoch != prevEpoch+1 || cacheLen != 0 {
+		t.Fatalf("FlushCache failed: epoch %d->%d cacheLen=%d", prevEpoch, afterEpoch, cacheLen)
+	}
+}

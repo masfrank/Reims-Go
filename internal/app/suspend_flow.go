@@ -114,6 +114,7 @@ func (a *App) ResumeVM(driverID, name string) error {
 	startAt := time.Now()
 	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(ref.DriverID, ref.Name, line) })
 	var result driver.StartResult
+	hadProxyBridge := ref.DriverID == driver.BuiltinReimsMacOSDriverID && a.hasProxyBridge(ref.Name)
 	err = a.withComputerUseVM(ctx, vm.Directory, func(operationCtx context.Context) error {
 		if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 			a.beginAspectLockLaunch(key)
@@ -126,6 +127,9 @@ func (a *App) ResumeVM(driverID, name string) error {
 		return resumeErr
 	})
 	if err != nil {
+		if ref.DriverID == driver.BuiltinReimsMacOSDriverID && !hadProxyBridge {
+			a.stopProxyBridge(ref.Name)
+		}
 		if newRegistration != nil && newRegGen > 0 {
 			unlock := a.lockGuestToolsVM(ref.Name)
 			if a.vmDeleteEpoch(ref.Name) == epoch {

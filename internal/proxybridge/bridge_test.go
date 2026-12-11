@@ -67,7 +67,7 @@ func shortTestSocketPath(t *testing.T) string {
 }
 
 func TestBridgeE2E(t *testing.T) {
-	guestMAC := net.HardwareAddr{0x52, 0x54, 0x00, 0xaa, 0xbb, 0xcc}
+	guestMAC := net.HardwareAddr{0x06, 0x8a, 0x4c, 0xaa, 0xbb, 0xcc}
 	var dialMu sync.Mutex
 	var dialedTargets []string
 	activeBlock := make(chan struct{})
@@ -200,7 +200,9 @@ func TestBridgeE2E(t *testing.T) {
 	}, stack.AddressProperties{})
 	guestStk.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}})
 	_ = guestStk.AddStaticNeighbor(1, ipv4.ProtocolNumber, tcpip.AddrFrom4(GatewayIP.As4()), tcpip.LinkAddress(b.gwMAC))
-	_ = guestStk.AddStaticNeighbor(1, ipv4.ProtocolNumber, tcpip.AddrFrom4(DNSIP.As4()), tcpip.LinkAddress(b.gwMAC))
+	if DNSIP != GatewayIP {
+		_ = guestStk.AddStaticNeighbor(1, ipv4.ProtocolNumber, tcpip.AddrFrom4(DNSIP.As4()), tcpip.LinkAddress(b.gwMAC))
+	}
 
 	ctx, cancelPump := context.WithCancel(context.Background())
 	defer cancelPump()
@@ -356,4 +358,16 @@ func TestBridgeE2E(t *testing.T) {
 	cancelPump()
 	_ = conn.Close()
 	pumpWG.Wait()
+}
+
+func TestDefaultResidentialNetworkProfileAndMAC(t *testing.T) {
+	if DefaultGatewayMAC != "06:8a:4c:21:68:01" {
+		t.Fatalf("DefaultGatewayMAC = %q, want 06:8a:4c:21:68:01", DefaultGatewayMAC)
+	}
+	if strings.HasPrefix(strings.ToLower(DefaultGatewayMAC), "52:54:00") {
+		t.Fatalf("DefaultGatewayMAC must not use QEMU OUI: %s", DefaultGatewayMAC)
+	}
+	if GatewayIP.String() != "192.168.68.1" || GuestIP.String() != "192.168.68.100" || GuestSubnet.String() != "192.168.68.0/24" {
+		t.Fatalf("unexpected residential IP subnet defaults: gw=%s guest=%s subnet=%s", GatewayIP, GuestIP, GuestSubnet)
+	}
 }

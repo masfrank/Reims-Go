@@ -104,6 +104,7 @@ type VMConfig struct {
 	DriveVolumes        map[string]string    `json:"drive_volumes,omitempty"`
 	SharedFolders       []SharedFolderConfig `json:"shared_folders,omitempty"`
 	GuestTimezone       string               `json:"guest_timezone,omitempty"`
+	ExpectedUUID        string               `json:"expected_uuid,omitempty"`
 	ManagementOutPort   int                  `json:"management_out_port,omitempty"`
 	ManagementInPort    int                  `json:"management_in_port,omitempty"`
 	ManagementOutSock   string               `json:"management_out_sock,omitempty"`
@@ -572,6 +573,7 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 			FileSystem: &dropWebDAVFS{
 				store:          cur.dropShares,
 				allowClipboard: func() bool { return s.EffectiveClipboardPolicy(key).allowsHostToGuestFiles() },
+				shouldScrub:    func() bool { return s.shouldScrubTransfer(key) },
 			},
 			LockSystem: webdav.NewMemLS(),
 		}
@@ -686,6 +688,7 @@ func (s *Server) unregisterVMLocked(key string) {
 		vm.dropShares.clear()
 	}
 	delete(s.vms, key)
+	delete(s.envGuard.vms, key)
 	delete(s.davCache, key)
 	for davKey := range s.davCache {
 		if strings.HasPrefix(davKey, key+"/") {
@@ -1011,8 +1014,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := s.EffectiveClipboardPolicy(vm.key)
+	s.mu.RLock()
+	payload := s.buildConfigPayloadLocked(vm, policy)
+	s.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(s.buildConfigPayload(vm, policy))
+	_ = json.NewEncoder(w).Encode(payload)
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -1257,7 +1263,7 @@ func (s *Server) getClipboard(w http.ResponseWriter, r *http.Request, vm *regist
 				w.Header().Set("X-Clip-Hash", ov.hash)
 				w.Header().Set("X-Clip-Kind", string(ClipText))
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				_, _ = w.Write([]byte(ov.text))
+				_, _ = w.Write([]byte(s.scrubTextForVM(vmKey, ov.text)))
 				close(ov.servedCh)
 				return
 			}
@@ -1522,7 +1528,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 
 			w.Header().Set("X-Input-Id", item.id)
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			_, _ = w.Write([]byte(item.text))
+			_, _ = w.Write([]byte(s.scrubTextForVM(vmSnap.key, item.text)))
 			return
 		}
 		ch := cur.textNotify

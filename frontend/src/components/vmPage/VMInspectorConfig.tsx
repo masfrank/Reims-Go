@@ -610,6 +610,7 @@ export const VMInspectorConfig: React.FC<Props> = ({
               <ShieldToolkitCard
                 locale={locale}
                 vmName={matchedDetail.name}
+                running={running}
                 disabled={detailStale || suspended}
                 onCopy={onCopy}
                 onToast={onToast}

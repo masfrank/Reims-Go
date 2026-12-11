@@ -100,6 +100,7 @@ func (a *App) initPlugins() {
 			// A plugin that held a key or a pointer button in a guest can no
 			// longer release it, so the host lifts what it left down.
 			a.releaseHeldForPlugin(pluginID)
+			a.onExternalProxyProviderStopped(pluginID)
 		},
 		VMInventories: guest.VMInventories(),
 		Callbacks: builtin.HostCallbacks{
@@ -711,6 +712,7 @@ func (a *App) DisablePlugin(id string) error {
 	}
 	a.revokePluginFiles(id)
 	cancelPluginTasks(id)
+	a.onExternalProxyProviderStopped(id)
 	return nil
 }
 
@@ -726,6 +728,7 @@ func (a *App) RemovePlugin(id string, purgeData bool) error {
 	}
 	a.revokePluginFiles(id)
 	cancelPluginTasks(id)
+	a.onExternalProxyProviderStopped(id)
 	return nil
 }
 

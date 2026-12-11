@@ -52,7 +52,7 @@ var allowedCategories = []CategorySpec{
 	{
 		ID:       "claude_cli_cache",
 		TitleKey: "shieldQuarantineCatClaudeCLI",
-		Paths:    []string{"~/.claude/cache", "~/.claude/statsig", "~/.claude/todos"},
+		Paths:    []string{"~/.claude/cache", "~/.claude/statsig", "~/Library/Caches/claude-cli-nodejs"},
 	},
 	{
 		ID:       "claude_desktop_cache",
@@ -61,6 +61,8 @@ var allowedCategories = []CategorySpec{
 			"~/Library/Application Support/Claude/Cache",
 			"~/Library/Application Support/Claude/Code Cache",
 			"~/Library/Application Support/Claude/GPUCache",
+			"~/Library/Application Support/Claude/DawnGraphiteCache",
+			"~/Library/Application Support/Claude/DawnWebGPUCache",
 			"~/Library/Caches/com.anthropic.claudefordesktop",
 		},
 	},
@@ -70,7 +72,10 @@ var allowedCategories = []CategorySpec{
 		Paths: []string{
 			"~/Library/Caches/Google/Chrome",
 			"~/Library/Caches/com.apple.Safari",
+			"~/Library/Containers/com.apple.Safari/Data/Library/Caches",
 			"~/Library/Caches/company.thebrowser.Browser",
+			"~/Library/Caches/com.microsoft.edgemac",
+			"~/Library/Caches/com.brave.Browser",
 			"~/Library/Caches/Firefox",
 		},
 	},

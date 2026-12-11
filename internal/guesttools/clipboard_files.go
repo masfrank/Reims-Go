@@ -76,9 +76,7 @@ func (s *Server) SetClipStagingDir(dir string) {
 	s.cleanupClipFiles()
 }
 
-func (s *Server) clipboardFileUploadsAvailable() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+func (s *Server) clipboardFileUploadsAvailableLocked() bool {
 	_, writable := s.clip.(clipboardFileWriter)
 	return writable && filepath.IsAbs(s.clipFileStaging.dir)
 }

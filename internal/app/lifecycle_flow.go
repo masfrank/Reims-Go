@@ -189,11 +189,15 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		a.beginAspectLockLaunch(key)
 	}
+	hadProxyBridge := ref.DriverID == driver.BuiltinReimsMacOSDriverID && a.hasProxyBridge(ref.Name)
 	result, err := svc.Start(ctx, ref, w, w)
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		a.finishAspectLockLaunch(key, result, err)
 	}
 	if err != nil {
+		if ref.DriverID == driver.BuiltinReimsMacOSDriverID && !hadProxyBridge {
+			a.stopProxyBridge(ref.Name)
+		}
 		a.mu.Lock()
 		delete(a.transitions, key)
 		a.mu.Unlock()
@@ -407,6 +411,7 @@ func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 			stopVMMonitor(ref.Name)
 			a.stopPacketBridge(ref.Name)
 			a.stopProxyBridge(ref.Name)
+			a.forgetVMEgressState(ref.Name)
 		}
 		_ = a.StopAgentSession(ref.DriverID, ref.Name)
 		a.telemetryMu.Lock()

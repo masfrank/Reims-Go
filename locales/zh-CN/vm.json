@@ -427,6 +427,7 @@
   "guestEnvCheckFontsInput": "用户目录中文字体与中文输入法",
   "guestEnvCheckTools": "开发者工具路径/版本冲突",
   "guestEnvCheckEnvVars": "环境变量代理与区域污染",
+  "guestEnvCheckHostname": "客体主机名指纹拟真",
   "guestEnvToastAuditDone": "已完成客体环境体检",
   "guestEnvToastSynced": "已下发出口对齐策略并刷新体检",
   "shieldToolkitTitle": "传输去关联与隔离工具箱",

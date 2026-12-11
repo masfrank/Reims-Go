@@ -90,6 +90,7 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	p.syncOfflineHelper(ctx, name, cur)
 	p.syncRecoveryBootPicker(ctx, name, cur)
 	p.ReplayGuestLang(ctx, cur.Directory)
+	p.ReplaySavedSMBIOS(ctx, cur.Directory)
 	if !p.SkipWHPXFallback {
 		p.applyProbedWHPXCompat(ctx, name, rep, cur)
 	}
@@ -97,14 +98,18 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 }
 
 func (p *Prep) syncHostMemorySMBIOS(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
-	if rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
+	spec := rep.MemorySpec
+	if cur != nil && cur.NetworkMode == "proxy" {
+		spec = &host.HostMemorySpec{SpeedMHz: 2666, MemoryType: 26}
+	}
+	if spec == nil || spec.SpeedMHz <= 0 {
 		return
 	}
 	if reims.HasSMBIOSType17Arg(cur.ExtraArgs) {
 		return
 	}
 	supportsType := reims.ProbeQEMUSupportsSMBIOSMemoryType(p.Runtime.QemuPath(), p.Client.Env)
-	merged := reims.MergeSMBIOSType17Args(cur.ExtraArgs, rep.MemorySpec.SpeedMHz, rep.MemorySpec.MemoryType, supportsType)
+	merged := reims.MergeSMBIOSType17Args(cur.ExtraArgs, spec.SpeedMHz, spec.MemoryType, supportsType)
 	if merged == cur.ExtraArgs {
 		return
 	}
@@ -188,6 +193,7 @@ func (p *Prep) syncRecoveryBootPicker(ctx context.Context, name string, cur *rei
 	}
 	WriteRecoveryMarker(cur.Directory, done)
 	p.ReplayGuestLang(ctx, cur.Directory)
+	p.ReplaySavedSMBIOS(ctx, cur.Directory)
 }
 
 // applyProbedWHPXCompat pre-applies `-machine kernel-irqchip=off` on Windows 11
@@ -253,6 +259,13 @@ func (p *Prep) ReplayGuestLang(ctx context.Context, vmDir string) {
 	}
 	if err := p.patchGuestLang(ctx, vmDir, saved); err != nil {
 		p.log(fmt.Sprintf("Warning: could not apply macOS language (%s) to OpenCore: %v", saved, err))
+	}
+}
+
+// ReplaySavedSMBIOS re-applies persisted SMBIOS/ROM identity after OpenCore image rebuilds.
+func (p *Prep) ReplaySavedSMBIOS(ctx context.Context, vmDir string) {
+	if _, err := opencore.ReplaySavedSMBIOS(ctx, vmDir, p.Runtime.QemuImgPath(), p.Client.Env); err != nil {
+		p.log(fmt.Sprintf("Warning: could not replay saved SMBIOS to OpenCore: %v", err))
 	}
 }
 

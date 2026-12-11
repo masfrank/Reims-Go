@@ -51,14 +51,26 @@ timezone_helper_ready=false
 timezone_check_at=0
 ` + guestTimezoneValidation + `
 current_timezone() (
-    link=$(/usr/bin/readlink /etc/localtime) || return 0
-    case "$link" in
-        */zoneinfo/*) tz=${link#*/zoneinfo/} ;;
-        *) return 0 ;;
-    esac
-    if valid_timezone "$tz"; then
-        printf '%s\n' "$tz"
-    fi
+    cur=/etc/localtime
+    hops=0
+    while [ "$hops" -lt 8 ]; do
+        link=$(/usr/bin/readlink "$cur" 2>/dev/null) || break
+        case "$link" in
+            */zoneinfo/*)
+                tz=${link#*/zoneinfo/}
+                if valid_timezone "$tz"; then
+                    printf '%s\n' "$tz"
+                    return 0
+                fi
+                ;;
+        esac
+        case "$link" in
+            /*) cur="$link" ;;
+            *) cur="${cur%/*}/$link" ;;
+        esac
+        hops=$((hops + 1))
+    done
+    return 0
 )
 
 sync_timezone() {
@@ -155,12 +167,29 @@ const guestTimezoneHelper = `#!/bin/sh
 set -eu
 export LC_ALL=C
 ` + guestTimezoneFile + `
+if [ "$#" -eq 2 ] && [ "$1" = "--sync-clock" ]; then
+    case "$2" in
+        ""|*[!0-9]*)
+            echo "Usage: set-timezone.sh --sync-clock UNIX_SECONDS" >&2
+            exit 1
+            ;;
+    esac
+    if [ "$2" -lt 1700000000 ] || [ "$2" -gt 4102444800 ]; then
+        echo "Clock timestamp out of allowed range" >&2
+        exit 1
+    fi
+    if fmt=$(/bin/date -r "$2" -u +%m%d%H%M%Y.%S 2>/dev/null); then
+        /bin/date -u "$fmt" >/dev/null
+    fi
+    exit 0
+fi
 if [ "$#" -ne 1 ] || ! tz_file=$(timezone_file "$1"); then
     echo "Usage: set-timezone.sh IANA_TIMEZONE (with an installed zoneinfo file)" >&2
     exit 1
 fi
 /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool NO
 /bin/ln -sfn "$tz_file" /etc/localtime
+/usr/sbin/systemsetup -settimezone "$1" >/dev/null 2>&1 || true
 /usr/bin/killall -HUP timed 2>/dev/null || true
 `
 

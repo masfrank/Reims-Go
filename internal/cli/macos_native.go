@@ -82,6 +82,16 @@ func requireDirectNetwork(vm driver.VMInfo) error {
 	if mode == "bridge" || mode == "proxy" || reims.PacketBridgeSocket(extra) != "" || reims.PacketBridgePort(extra) > 0 || reims.ProxyBridgeSocket(extra) != "" {
 		return networkmsg.Error("cli_managed_required", nil)
 	}
+	if vm.Directory != "" {
+		if rec, err := reims.ReadNetworkRecord(vm.Directory); err == nil {
+			if rec.Corrupt {
+				return networkmsg.Error("record_invalid", nil)
+			}
+			if rec.Pending || rec.Mode == "bridge" || rec.Mode == "proxy" {
+				return networkmsg.Error("cli_managed_required", nil)
+			}
+		}
+	}
 	return nil
 }
 
@@ -94,6 +104,14 @@ func checkDirectMacOSNetwork(ctx context.Context, cfg *config.Config, name strin
 	d, err := prep.Client.Show(ctx, name)
 	if err != nil {
 		return err
+	}
+	if rec, rerr := reims.ReadNetworkRecord(d.Directory); rerr == nil {
+		if rec.Corrupt {
+			return networkmsg.Error("record_invalid", nil)
+		}
+		if rec.Pending {
+			return networkmsg.Error("cli_managed_required", nil)
+		}
 	}
 	if d.NetworkMode == "bridge" || d.NetworkMode == "proxy" || reims.PacketBridgeSocket(d.ExtraArgs) != "" || reims.PacketBridgePort(d.ExtraArgs) > 0 || reims.ProxyBridgeSocket(d.ExtraArgs) != "" {
 		return networkmsg.Error("cli_managed_required", nil)

@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	// DefaultGatewayMAC matches standard QEMU user-net gateway identity.
-	DefaultGatewayMAC = "52:54:00:12:35:02"
+	// DefaultGatewayMAC uses a locally administered non-QEMU unicast router MAC.
+	DefaultGatewayMAC = "06:8a:4c:21:68:01"
 	// DefaultMTU is the virtual Ethernet payload MTU advertised over DHCP.
 	DefaultMTU = 1500
 	// DefaultDoHURL is the default DNS-over-HTTPS resolver dialled through the proxy.
@@ -30,12 +30,12 @@ const (
 )
 
 var (
-	GuestIP     = netip.MustParseAddr("10.0.2.15")
-	GatewayIP   = netip.MustParseAddr("10.0.2.2")
-	DNSIP       = netip.MustParseAddr("10.0.2.3")
+	GuestIP     = netip.MustParseAddr("192.168.68.100")
+	GatewayIP   = netip.MustParseAddr("192.168.68.1")
+	DNSIP       = netip.MustParseAddr("192.168.68.1")
 	NetmaskIP   = netip.MustParseAddr("255.255.255.0")
-	BroadcastIP = netip.MustParseAddr("10.0.2.255")
-	GuestSubnet = netip.MustParsePrefix("10.0.2.0/24")
+	BroadcastIP = netip.MustParseAddr("192.168.68.255")
+	GuestSubnet = netip.MustParsePrefix("192.168.68.0/24")
 )
 
 // RuntimeConfig configures the hot-swappable upstream proxy and DNS behavior.

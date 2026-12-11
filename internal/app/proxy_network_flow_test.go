@@ -1,11 +1,15 @@
 package app
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/proxybridge"
@@ -134,13 +138,13 @@ func TestProxyBridgeLiveHotSwitchAndCloseLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := app.ensureProxyBridge(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg)
+	bridge, err := app.ensureProxyBridgeWithOptions(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg, false)
 	if err != nil {
-		t.Fatalf("ensureProxyBridge: %v", err)
+		t.Fatalf("ensureProxyBridgeWithOptions: %v", err)
 	}
 
-	// Calling ensureProxyBridge again with identical socket/MAC updates in place rather than reopening.
-	sameBridge, err := app.ensureProxyBridge(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg)
+	// Calling ensureProxyBridgeWithOptions again with identical socket/MAC updates in place rather than reopening.
+	sameBridge, err := app.ensureProxyBridgeWithOptions(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg, false)
 	if err != nil || sameBridge != bridge {
 		t.Fatalf("expected same bridge instance reused, got (%v, %v)", sameBridge == bridge, err)
 	}
@@ -160,10 +164,55 @@ func TestProxyBridgeLiveHotSwitchAndCloseLifecycle(t *testing.T) {
 
 	// closeProxyBridges marks stopped and closes active bridges; subsequent open must fail-closed.
 	app.closeProxyBridges()
-	if _, err := app.ensureProxyBridge(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg); err == nil {
+	if _, err := app.ensureProxyBridgeWithOptions(vmName, "", "", "52:54:00:aa:bb:cc", sock, initCfg, false); err == nil {
 		t.Fatal("expected fail-closed error when opening proxy bridge after closeProxyBridges")
 	}
 	if err := proxybridge.ValidateRuntimeConfig(initCfg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDisableSavedHostDNSForProxyNoDeadlockAndEnforcesIsolation(t *testing.T) {
+	app, _ := newTestProxyPluginApp(t)
+	srv := guesttools.NewTransportServer(nil)
+	port, err := srv.Start(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close(context.Background()) })
+	app.guestTools = srv
+
+	vmName := "mac-dns-proxy"
+	vmDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.toml"), []byte("[vm]\nname = \"mac-dns-proxy\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, ".reims-go-network.json"), []byte(`{"version":1,"mode":"proxy"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, vmName, t.TempDir(), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DriverID = driver.BuiltinReimsMacOSDriverID
+	cfg.HostDNSEnabled = true
+	if err := guesttools.SaveVMConfig(vmDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.disableSavedHostDNSForProxy(vmName, vmDir)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("disableSavedHostDNSForProxy deadlocked")
+	}
+
+	updated, ok := guesttools.ReadVMConfig(vmDir)
+	if !ok || updated.HostDNSEnabled || updated.GuestTimezone != "egress" {
+		t.Fatalf("expected HostDNSEnabled=false and GuestTimezone=egress, got (%+v, %v)", updated, ok)
 	}
 }

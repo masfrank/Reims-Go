@@ -260,6 +260,13 @@ func (s *Server) handleDropEvents(w http.ResponseWriter, r *http.Request) {
 			cur.lastSeen = now
 			cur.lastDropPoll = now
 			s.mu.Unlock()
+			if item.Kind == "text" && item.Text != "" {
+				if cleaned := s.scrubTextForVM(vmSnap.key, item.Text); cleaned != item.Text {
+					cp := *item
+					cp.Text = cleaned
+					item = &cp
+				}
+			}
 
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(item)

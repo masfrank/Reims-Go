@@ -368,7 +368,7 @@ func (a *App) GetVMNetworkSettings(name string) (result VMNetworkSettings, err e
 			result.Ready = result.Ready && transportOK && a.proxyPluginEnabled()
 			if !a.proxyPluginEnabled() {
 				result.Notes = append(result.Notes, networkmsg.Text(a.locale(), "err.proxy_plugin_disabled"))
-			} else if _, perr := a.resolveProxyRuntimeConfig(name); perr != nil {
+			} else if _, perr := a.resolveProxyRuntimeConfigReadOnly(name); perr != nil {
 				result.Ready = false
 				result.Notes = append(result.Notes, networkmsg.Summary(perr, a.locale()))
 			}
@@ -710,7 +710,7 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 			clearManagedNetworkLedger(d.Directory)
 			if mode == "proxy" {
 				a.disableSavedHostDNSForProxy(d.Name, d.Directory)
-				return reims.SaveNetworkRecord(d.Directory, reims.NetworkRecord{Version: 1, Mode: "proxy", SocketPath: record.SocketPath})
+				return a.saveProxyNetworkIntent(d.Name, d.Directory, record.SocketPath)
 			}
 			if mode == "bridge" {
 				return reims.SaveNetworkRecord(d.Directory, reims.NetworkRecord{

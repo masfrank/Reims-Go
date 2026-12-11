@@ -146,4 +146,39 @@ func TestEvaluateAuditChecks(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("detects locale rg=cnzzzz, secondary zh in AppleLanguages, missing helper, and VM hostname leak", func(t *testing.T) {
+		if !ValidateLocale("en_US@rg=uszzzz") {
+			t.Fatal("ValidateLocale rejected @rg=uszzzz modifier")
+		}
+		prof := ResolveProfile("US", "", LocaleModeEnglish)
+		if prof.TemperatureUnit == "" || prof.CollationOrder == "" {
+			t.Fatalf("expected regional TemperatureUnit and CollationOrder, got %+v", prof)
+		}
+		in := base
+		in.TimezoneHelperReady = false
+		in.Telemetry = &GuestTelemetry{
+			GuestUnixSec:  now.Unix() + 2,
+			Timezone:      "Europe/London",
+			Locale:        "en_US@rg=cnzzzz",
+			Languages:     []string{"en-US", "zh-Hans-CN"},
+			Keyboards:     []string{"com.apple.keylayout.ABC"},
+			ComputerName:  "QEMU-Desktop-Win11",
+			LocalHostName: "QEMU-Desktop-Win11.local",
+		}
+		rep := EvaluateAudit(in)
+		byID := map[string]AuditCheck{}
+		for _, c := range rep.Checks {
+			byID[c.ID] = c
+		}
+		if byID["env_timezone"].Verdict != VerdictFail || byID["env_timezone"].Code != "timezone_helper_missing" {
+			t.Fatalf("expected timezone_helper_missing on drift without helper, got %+v", byID["env_timezone"])
+		}
+		if byID["env_locale_language"].Verdict != VerdictFail {
+			t.Fatalf("expected @rg=cnzzzz + secondary zh-Hans-CN failure, got %+v", byID["env_locale_language"])
+		}
+		if byID["env_hostname"].Verdict == VerdictPass {
+			t.Fatalf("expected env_hostname to flag QEMU-Desktop-Win11, got %+v", byID["env_hostname"])
+		}
+	})
 }

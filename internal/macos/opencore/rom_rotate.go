@@ -5,21 +5,47 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 )
+
+// SMBIOSSidecarFile stores the VM's persisted SMBIOS/ROM identity so OpenCore
+// rebuilds (`update-opencore`) replay rotated hardware values without reverting.
+const SMBIOSSidecarFile = ".reims-go-smbios.json"
+
+var blockedVirtualROMOUIs = map[[3]byte]bool{
+	{0x52, 0x54, 0x00}: true, // QEMU SLIRP / KVM
+	{0x02, 0x00, 0x00}: true, // Generic dummy zero-tail LAA
+	{0x00, 0x50, 0x56}: true, // VMware
+	{0x00, 0x0C, 0x29}: true, // VMware
+	{0x08, 0x00, 0x27}: true, // VirtualBox
+	{0x00, 0x15, 0x5D}: true, // Hyper-V
+	{0x06, 0x8A, 0x4C}: true, // Reims ProxyBridge virtual gateway OUI
+}
 
 // GenerateROM creates a cryptographically random 6-byte locally administered
 // unicast MAC address formatted as uppercase hex (XX:XX:XX:XX:XX:XX).
 func GenerateROM() (string, error) {
 	var b [6]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("generate ROM: %w", err)
+	for attempt := 0; attempt < 64; attempt++ {
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("generate ROM: %w", err)
+		}
+		b[0] = (b[0] & 0xfe) | 0x02
+		if blockedVirtualROMOUIs[[3]byte{b[0], b[1], b[2]}] {
+			continue
+		}
+		if (b[3] == 0 && b[4] == 0 && b[5] == 0) || (b[3] == 0xff && b[4] == 0xff && b[5] == 0xff) {
+			continue
+		}
+		return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X", b[0], b[1], b[2], b[3], b[4], b[5]), nil
 	}
-	b[0] = (b[0] & 0xfe) | 0x02
-	return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X", b[0], b[1], b[2], b[3], b[4], b[5]), nil
+	return "", errors.New("generate ROM: exhausted attempts")
 }
 
 // NormalizeROM validates a 6-byte unicast MAC/ROM string and returns its raw
@@ -115,4 +141,69 @@ func PatchImageSMBIOSWithROM(ctx context.Context, imagePath string, id SMBIOSIde
 		}
 		return patched, true, nil
 	})
+}
+
+// ReadSavedSMBIOS reads the persisted SMBIOS/ROM sidecar from vmDir.
+func ReadSavedSMBIOS(vmDir string) (SMBIOSIdentity, bool) {
+	if strings.TrimSpace(vmDir) == "" {
+		return SMBIOSIdentity{}, false
+	}
+	raw, err := os.ReadFile(filepath.Join(vmDir, SMBIOSSidecarFile))
+	if err != nil {
+		return SMBIOSIdentity{}, false
+	}
+	var id SMBIOSIdentity
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return SMBIOSIdentity{}, false
+	}
+	norm, err := NormalizeAndValidateSMBIOS(id)
+	if err != nil {
+		return SMBIOSIdentity{}, false
+	}
+	if strings.TrimSpace(id.ROM) != "" {
+		if _, canonROM, err := NormalizeROM(id.ROM); err == nil {
+			norm.ROM = canonROM
+		}
+	}
+	return norm, true
+}
+
+// WriteSavedSMBIOS persists validated SMBIOS/ROM identity into vmDir so
+// update-opencore rebuilds replay it cleanly without reverting hardware IDs.
+func WriteSavedSMBIOS(vmDir string, id SMBIOSIdentity) error {
+	if strings.TrimSpace(vmDir) == "" {
+		return errors.New("vm directory is empty")
+	}
+	norm, err := NormalizeAndValidateSMBIOS(id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(id.ROM) != "" {
+		_, canonROM, err := NormalizeROM(id.ROM)
+		if err != nil {
+			return err
+		}
+		norm.ROM = canonROM
+	}
+	raw, err := json.MarshalIndent(norm, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(vmDir, SMBIOSSidecarFile), raw, 0o600)
+}
+
+// ReplaySavedSMBIOS re-applies any saved SMBIOS/ROM sidecar into vmDir's OpenCore image.
+func ReplaySavedSMBIOS(ctx context.Context, vmDir, qemuImgPath string, env []string) (bool, error) {
+	saved, ok := ReadSavedSMBIOS(vmDir)
+	if !ok {
+		return false, nil
+	}
+	ocPath := ResolveOpenCorePath(vmDir)
+	if ocPath == "" {
+		return false, nil
+	}
+	if saved.ROM != "" {
+		return PatchImageSMBIOSWithROM(ctx, ocPath, saved, qemuImgPath, env)
+	}
+	return PatchImageSMBIOS(ctx, ocPath, saved, qemuImgPath, env)
 }

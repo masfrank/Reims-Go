@@ -510,7 +510,12 @@ func (s *Server) handleDNSQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if !vm.hostDNSEnabled {
+	s.mu.RLock()
+	st := s.envGuard.stateFor(vm.key, false)
+	proxyIsolated := st != nil && st.policy.ProxyIsolated
+	hostDNSEnabled := vm.hostDNSEnabled
+	s.mu.RUnlock()
+	if !hostDNSEnabled || proxyIsolated {
 		http.Error(w, "host DNS is disabled", http.StatusForbidden)
 		return
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	localePattern      = regexp.MustCompile(`^[a-z]{2}(_[A-Z]{2})?$`)
+	localePattern      = regexp.MustCompile(`^[a-z]{2}(_[A-Z]{2})?(@[a-zA-Z0-9=._-]{1,32})?$`)
 	languageTagPattern = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$`)
 )
 
@@ -113,11 +113,26 @@ func ResolveProfile(country, exitTZ, localeMode string) RegionProfile {
 		tz = "UTC"
 	}
 
+	tempUnit := "Celsius"
+	switch cc {
+	case "US", "BS", "BZ", "KY", "PW":
+		tempUnit = "Fahrenheit"
+	}
+	force24h := true
+	switch cc {
+	case "US", "CA", "AU", "NZ", "PH", "IN":
+		force24h = false
+	}
+	collation := "en"
+
 	mode := NormalizeLocaleMode(localeMode)
 	profile := RegionProfile{
-		Country:     cc,
-		Timezone:    tz,
-		Measurement: "Metric",
+		Country:         cc,
+		Timezone:        tz,
+		Measurement:     "Metric",
+		TemperatureUnit: tempUnit,
+		Force24HourTime: force24h,
+		CollationOrder:  collation,
 	}
 	if mode == LocaleModeOff {
 		return profile
@@ -127,6 +142,22 @@ func ResolveProfile(country, exitTZ, localeMode string) RegionProfile {
 	var found bool
 	if mode == LocaleModeCountry {
 		preset, found = countryLocaleByCountry[cc]
+		switch cc {
+		case "JP":
+			profile.CollationOrder = "ja"
+		case "KR":
+			profile.CollationOrder = "ko"
+		case "DE", "CH":
+			profile.CollationOrder = "de"
+		case "FR":
+			profile.CollationOrder = "fr"
+		case "SE":
+			profile.CollationOrder = "sv"
+		case "NL":
+			profile.CollationOrder = "nl"
+		case "TW", "HK", "MO":
+			profile.CollationOrder = "zh"
+		}
 	} else {
 		preset, found = englishLocaleByCountry[cc]
 	}

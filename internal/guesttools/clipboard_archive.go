@@ -56,13 +56,17 @@ func (s *Server) serveClipboardArchive(w http.ResponseWriter, r *http.Request, v
 		http.NotFound(w, r)
 		return
 	}
-	fs := &dropWebDAVFS{store: store, allowClipboard: func() bool {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-		policyNow := s.effectiveClipboardPolicyLocked(vm.key)
-		return s.vms[vm.key] == current && current.regGen == vm.regGen &&
-			policyNow.allowsHostToGuestFiles() && policyNow.MaxFileBytes >= policy.MaxFileBytes
-	}}
+	fs := &dropWebDAVFS{
+		store:       store,
+		shouldScrub: func() bool { return s.shouldScrubTransfer(vm.key) },
+		allowClipboard: func() bool {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			policyNow := s.effectiveClipboardPolicyLocked(vm.key)
+			return s.vms[vm.key] == current && current.regGen == vm.regGen &&
+				policyNow.allowsHostToGuestFiles() && policyNow.MaxFileBytes >= policy.MaxFileBytes
+		},
+	}
 	archive := clipboardArchive{ctx: ctx, fs: fs, id: id, remaining: int64(policy.MaxFileBytes)}
 	for _, name := range share.order {
 		if err := archive.appendEntry(name, 1); err != nil {

@@ -187,6 +187,23 @@ func TestBridgeGateLeaseControlAndKillSwitchProbe(t *testing.T) {
 	}
 	_ = restoredConn.Close()
 
+	b.mu.RLock()
+	prevBridgeEpoch := b.epoch
+	b.mu.RUnlock()
+	b.resolver.mu.Lock()
+	prevDNSEpoch := b.resolver.epoch
+	b.resolver.mu.Unlock()
+	b.ForceResetEpoch("node_swap")
+	b.mu.RLock()
+	afterBridgeEpoch := b.epoch
+	b.mu.RUnlock()
+	b.resolver.mu.Lock()
+	afterDNSEpoch := b.resolver.epoch
+	b.resolver.mu.Unlock()
+	if afterBridgeEpoch != prevBridgeEpoch+1 || afterDNSEpoch != prevDNSEpoch+1 {
+		t.Fatalf("ForceResetEpoch did not increment both epochs: bridge %d->%d dns %d->%d", prevBridgeEpoch, afterBridgeEpoch, prevDNSEpoch, afterDNSEpoch)
+	}
+
 	cancelPump()
 	_ = conn.Close()
 	pumpWG.Wait()

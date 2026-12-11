@@ -61,6 +61,11 @@ func SaveNetworkRecord(dir string, record NetworkRecord) error {
 	if record.Version == 0 {
 		record.Version = 1
 	}
+	if strings.TrimSpace(record.GuestMAC) == "" {
+		if existing, err := ReadNetworkRecord(dir); err == nil && !existing.Corrupt && strings.TrimSpace(existing.GuestMAC) != "" {
+			record.GuestMAC = existing.GuestMAC
+		}
+	}
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err

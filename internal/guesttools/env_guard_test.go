@@ -2,11 +2,14 @@ package guesttools
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -236,5 +239,133 @@ func TestTransferMetadataScrubAndQuarantine(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("quarantine waiter timed out")
+	}
+}
+
+func TestPhase6DNSIsolationZeroAuditWebDAVStatAndTextScrub(t *testing.T) {
+	srv := NewServer(&memClipboard{})
+	srv.SetClipboardActive(true)
+	port, err := srv.Start(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close(t.Context()) })
+
+	cfg := VMConfig{VMName: "mac-p6", Token: "tok-p6", HostDNSEnabled: true}
+	srv.RegisterVM(cfg)
+	srv.SetEnvAlignPolicy(cfg.VMName, cfg.Token, EnvAlignPolicy{
+		ProxyIsolated:         true,
+		ScrubTransferMetadata: true,
+		AuditDisabled:         true,
+		AuditIntervalSec:      0,
+	})
+
+	// 1. ProxyIsolated blocks /v1/dns-query with HTTP 403 even with valid Bearer token.
+	dnsReq, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/v1/dns-query", port), bytes.NewBufferString("q"))
+	dnsReq.Header.Set("Authorization", "Bearer "+cfg.Token)
+	dnsRes, err := http.DefaultClient.Do(dnsReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dnsRes.Body.Close()
+	if dnsRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("ProxyIsolated /v1/dns-query HTTP %d, want 403", dnsRes.StatusCode)
+	}
+
+	// 2. AuditDisabled preserves interval 0 instead of defaulting back to 300s.
+	cfgReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/config", port), nil)
+	cfgReq.Header.Set("Authorization", "Bearer "+cfg.Token)
+	cfgRes, err := http.DefaultClient.Do(cfgReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfgPayload struct {
+		AuditInterval  int  `json:"env_align_interval_sec"`
+		HostDNSEnabled bool `json:"host_dns_enabled"`
+	}
+	_ = json.NewDecoder(cfgRes.Body).Decode(&cfgPayload)
+	cfgRes.Body.Close()
+	if cfgPayload.AuditInterval != 0 || cfgPayload.HostDNSEnabled {
+		t.Fatalf("unexpected AuditDisabled/host_dns config: %+v", cfgPayload)
+	}
+
+	// 3. takeClipOverride (/v1/clipboard) & handleTextInput (/v1/text-input) scrub metadata when active.
+	vmKey := vmRegistryKey("", cfg.VMName)
+	servedOv := make(chan struct{})
+	srv.mu.Lock()
+	vmRec := srv.vms[vmKey]
+	vmRec.clipOverride = &pendingClipOverride{
+		text:     "ok 👨‍👩‍👧‍👦 \u202e\U000E0061x\u200d",
+		hash:     "h1",
+		servedCh: servedOv,
+	}
+	if vmRec.textActive == nil {
+		vmRec.textActive = make(map[string]*pendingTextInput)
+	}
+	vmRec.textQueue = []*pendingTextInput{{
+		id:     "t1",
+		text:   "\ufeffhi\u202e!",
+		ackCh:  make(chan struct{}),
+		doneCh: make(chan struct{}),
+	}}
+	srv.mu.Unlock()
+
+	clipReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/clipboard?wait=0", port), nil)
+	clipReq.Header.Set("Authorization", "Bearer "+cfg.Token)
+	clipRes, err := http.DefaultClient.Do(clipReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clipBytes, _ := io.ReadAll(clipRes.Body)
+	clipRes.Body.Close()
+	if clipRes.StatusCode != http.StatusOK || string(clipBytes) != "ok 👨‍👩‍👧‍👦 x" {
+		t.Fatalf("clipOverride scrubbed = (%d, %q), want (200, %q)", clipRes.StatusCode, string(clipBytes), "ok 👨‍👩‍👧‍👦 x")
+	}
+
+	txtReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/text-input?wait=0", port), nil)
+	txtReq.Header.Set("Authorization", "Bearer "+cfg.Token)
+	txtRes, err := http.DefaultClient.Do(txtReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	txtBytes, _ := io.ReadAll(txtRes.Body)
+	txtRes.Body.Close()
+	if txtRes.StatusCode != http.StatusOK || string(txtBytes) != "hi!" {
+		t.Fatalf("handleTextInput text = (%d, %q), want (200, \"hi!\")", txtRes.StatusCode, string(txtBytes))
+	}
+
+	// 4. WebDAV Stat and GET report identical post-scrub PNG size when shouldScrub is true.
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	var rawBuf bytes.Buffer
+	_ = png.Encode(&rawBuf, img)
+	orig := rawBuf.Bytes()
+	var withMeta []byte
+	withMeta = append(withMeta, orig[:len(orig)-12]...)
+	textPayload := []byte("Author\x00Host")
+	var hdr [8]byte
+	binary.BigEndian.PutUint32(hdr[0:4], uint32(len(textPayload)))
+	copy(hdr[4:8], "tEXt")
+	withMeta = append(withMeta, hdr[:]...)
+	withMeta = append(withMeta, textPayload...)
+	crcH := crc32.NewIEEE()
+	_, _ = crcH.Write(hdr[4:8])
+	_, _ = crcH.Write(textPayload)
+	withMeta = binary.BigEndian.AppendUint32(withMeta, crcH.Sum32())
+	withMeta = append(withMeta, orig[len(orig)-12:]...)
+	pngPath := filepath.Join(t.TempDir(), "meta.png")
+	_ = os.WriteFile(pngPath, withMeta, 0o600)
+	store := newDropShareStore()
+	if !store.register("d1", []DropShareEntry{{Name: "meta.png", HostPath: pngPath}}) {
+		t.Fatal("register drop failed")
+	}
+	dfs := &dropWebDAVFS{store: store, shouldScrub: func() bool { return true }}
+	st, err := dfs.Stat(t.Context(), "/d1/meta.png")
+	if err != nil {
+		t.Fatalf("dropWebDAVFS Stat: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	serveDropFile(dfs, rec, httptest.NewRequest(http.MethodGet, "/", nil), "d1", "meta.png", true)
+	if rec.Code != http.StatusOK || st.Size() != int64(rec.Body.Len()) {
+		t.Fatalf("WebDAV Stat (%d) != scrubbed GET (%d), code=%d", st.Size(), rec.Body.Len(), rec.Code)
 	}
 }

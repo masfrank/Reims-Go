@@ -21,11 +21,14 @@ const (
 
 // RegionProfile defines the target timezone, macOS locale, and language order derived from an exit node.
 type RegionProfile struct {
-	Country     string   `json:"country,omitempty"`
-	Timezone    string   `json:"timezone,omitempty"`
-	Locale      string   `json:"locale,omitempty"`
-	Languages   []string `json:"languages,omitempty"`
-	Measurement string   `json:"measurement,omitempty"`
+	Country         string   `json:"country,omitempty"`
+	Timezone        string   `json:"timezone,omitempty"`
+	Locale          string   `json:"locale,omitempty"`
+	Languages       []string `json:"languages,omitempty"`
+	Measurement     string   `json:"measurement,omitempty"`
+	TemperatureUnit string   `json:"temperature_unit,omitempty"`
+	Force24HourTime bool     `json:"force_24h_time"`
+	CollationOrder  string   `json:"collation_order,omitempty"`
 }
 
 // ToolVersionInfo records read-only binary locations and versions of developer tools inside the guest.
@@ -39,6 +42,7 @@ type ToolVersionInfo struct {
 type GuestTelemetry struct {
 	ReportedAt    int64             `json:"reported_at,omitempty"`
 	AgentVersion  int               `json:"agent_version,omitempty"`
+	AuditSeq      uint64            `json:"audit_seq,omitempty"`
 	GuestUnixSec  int64             `json:"guest_unix_sec,omitempty"`
 	Timezone      string            `json:"timezone,omitempty"`
 	AutoTimezone  bool              `json:"auto_timezone,omitempty"`
@@ -48,6 +52,9 @@ type GuestTelemetry struct {
 	ChineseFonts  []string          `json:"chinese_fonts,omitempty"`
 	EnvLeaks      []string          `json:"env_leaks,omitempty"`
 	ToolVersions  []ToolVersionInfo `json:"tool_versions,omitempty"`
+	ComputerName  string            `json:"computer_name,omitempty"`
+	LocalHostName string            `json:"local_host_name,omitempty"`
+	HostName      string            `json:"host_name,omitempty"`
 	LocaleApplied string            `json:"locale_applied,omitempty"`
 	LocaleError   string            `json:"locale_error,omitempty"`
 	ClockSkewSec  int64             `json:"clock_skew_sec,omitempty"`

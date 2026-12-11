@@ -549,6 +549,7 @@ export type I18nKey =
   | "guestEnvCheckEnvVars"
   | "guestEnvCheckFontsInput"
   | "guestEnvCheckHostTZIsolation"
+  | "guestEnvCheckHostname"
   | "guestEnvCheckLocale"
   | "guestEnvCheckTimezone"
   | "guestEnvCheckTools"

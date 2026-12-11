@@ -25,18 +25,22 @@ func readNetworkRecordMode(vmDir string) string {
 		return ""
 	}
 	var rec struct {
-		Mode string `json:"mode"`
+		Version int    `json:"version"`
+		Mode    string `json:"mode"`
 	}
 	if err := json.Unmarshal(raw, &rec); err != nil {
+		return ""
+	}
+	if rec.Version != 0 && rec.Version != 1 {
 		return ""
 	}
 	return strings.ToLower(strings.TrimSpace(rec.Mode))
 }
 
 func (a *App) isProxyModeVM(vmName, vmDir string) bool {
-	if strings.TrimSpace(vmName) != "" {
+	if key := normalizeVMMapKey(vmName); key != "" {
 		a.proxyMu.Lock()
-		_, open := a.proxyBridges[vmName]
+		_, open := a.proxyBridges[key]
 		a.proxyMu.Unlock()
 		if open {
 			return true
@@ -90,9 +94,9 @@ func (a *App) resolveTransferScrubEnabled(vmName, vmDir string) bool {
 
 func (a *App) observedExitForVM(vmName, vmDir string) (country, timezone string) {
 	var snap *egressguard.ExitSnapshot
-	if strings.TrimSpace(vmName) != "" {
+	if key := normalizeVMMapKey(vmName); key != "" {
 		a.egressMu.Lock()
-		if rep := a.egressReports[vmName]; rep != nil && rep.Snapshot != nil {
+		if rep := a.egressReports[key]; rep != nil && rep.Snapshot != nil {
 			cp := *rep.Snapshot
 			snap = &cp
 		}
@@ -115,7 +119,7 @@ func (a *App) observedExitForVM(vmName, vmDir string) (country, timezone string)
 	return cc, tz
 }
 
-func (a *App) buildGuestToolsEnvPolicy(vmName, vmDir string) guesttools.EnvAlignPolicy {
+func (a *App) buildGuestToolsEnvPolicy(vmName, vmDir string, exitOverride ...*egressguard.ExitSnapshot) guesttools.EnvAlignPolicy {
 	proxyIsolated := a.isProxyModeVM(vmName, vmDir)
 	autoAlignTZ, localeMode, auditIntervalSec := a.resolveGuestEnvSettings(vmName)
 	policy := guesttools.EnvAlignPolicy{
@@ -123,12 +127,25 @@ func (a *App) buildGuestToolsEnvPolicy(vmName, vmDir string) guesttools.EnvAlign
 		AutoAlignTimezone:     autoAlignTZ,
 		ScrubTransferMetadata: a.resolveTransferScrubEnabled(vmName, vmDir),
 		AuditIntervalSec:      auditIntervalSec,
+		AuditDisabled:         auditIntervalSec == 0,
 	}
 	if !proxyIsolated {
 		return policy
 	}
-	exitCC, exitTZ := a.observedExitForVM(vmName, vmDir)
+	var exitCC, exitTZ string
+	if len(exitOverride) > 0 && exitOverride[0] != nil && (exitOverride[0].Country != "" || exitOverride[0].Timezone != "") {
+		exitCC = strings.ToUpper(strings.TrimSpace(exitOverride[0].Country))
+		exitTZ = strings.TrimSpace(exitOverride[0].Timezone)
+	} else {
+		exitCC, exitTZ = a.observedExitForVM(vmName, vmDir)
+	}
 	profile := guestenv.ResolveProfile(exitCC, exitTZ, localeMode)
+	policy.Country = profile.Country
+	policy.Measurement = profile.Measurement
+	policy.TemperatureUnit = profile.TemperatureUnit
+	policy.CollationOrder = profile.CollationOrder
+	policy.Force24HourTime = profile.Force24HourTime
+	policy.HasForce24H = profile.Country != ""
 	if autoAlignTZ {
 		policy.TargetTimezone = profile.Timezone
 	}
@@ -212,22 +229,7 @@ func (a *App) syncProxyEgressGuestEnv(vmName, vmDir string, rep egressguard.Stat
 		srv := a.guestTools
 		a.mu.Unlock()
 		if srv != nil {
-			policy := a.buildGuestToolsEnvPolicy(vmName, vmDir)
-			if rep.Snapshot != nil && (rep.Snapshot.Country != "" || rep.Snapshot.Timezone != "") {
-				autoAlignTZ, localeMode, auditIntervalSec := a.resolveGuestEnvSettings(vmName)
-				prof := guestenv.ResolveProfile(rep.Snapshot.Country, rep.Snapshot.Timezone, localeMode)
-				policy.ProxyIsolated = a.isProxyModeVM(vmName, vmDir)
-				policy.AutoAlignTimezone = autoAlignTZ
-				policy.ScrubTransferMetadata = a.resolveTransferScrubEnabled(vmName, vmDir)
-				policy.AuditIntervalSec = auditIntervalSec
-				if autoAlignTZ {
-					policy.TargetTimezone = prof.Timezone
-				} else {
-					policy.TargetTimezone = ""
-				}
-				policy.TargetLocale = prof.Locale
-				policy.TargetLanguages = prof.Languages
-			}
+			policy := a.buildGuestToolsEnvPolicy(vmName, vmDir, rep.Snapshot)
 			srv.SetEnvAlignPolicy(driver.NewVMRef(cfg.DriverID, cfg.VMName).Key(), cfg.Token, policy)
 		}
 	}
@@ -283,7 +285,7 @@ func (a *App) RunVMGuestEnvAudit(name string) (report guestenv.EnvAuditReport, e
 			_, waitCh := srv.RequestEnvAudit(vmKey)
 			select {
 			case <-waitCh:
-			case <-time.After(3 * time.Second):
+			case <-time.After(12 * time.Second):
 			}
 		}
 	}
@@ -324,7 +326,7 @@ func (a *App) SyncVMGuestEnv(name string) (report guestenv.EnvAuditReport, err e
 			_, waitCh := srv.RequestEnvAudit(vmKey)
 			select {
 			case <-waitCh:
-			case <-time.After(3 * time.Second):
+			case <-time.After(12 * time.Second):
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -35,6 +36,22 @@ func (a *App) GetVMQuarantineLedger(name string) (view QuarantineView, err error
 	return a.collectQuarantineView(vm)
 }
 
+func (a *App) lockQuarantineVM(name string) func() {
+	key := normalizeVMMapKey(name)
+	a.quarantineOpMu.Lock()
+	if a.quarantineOpLocks == nil {
+		a.quarantineOpLocks = make(map[string]*sync.Mutex)
+	}
+	mu := a.quarantineOpLocks[key]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		a.quarantineOpLocks[key] = mu
+	}
+	a.quarantineOpMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
 // RunVMQuarantine dispatches a reversible, user-confirmed cache quarantine batch inside macOS.
 func (a *App) RunVMQuarantine(name string, categories []string, userConfirmed bool) (batch quarantine.QuarantineBatch, err error) {
 	defer a.localizeNetworkError(&err)
@@ -61,14 +78,18 @@ func (a *App) RunVMQuarantine(name string, categories []string, userConfirmed bo
 		Categories:  cleanCats,
 		RequestedAt: now.UnixMilli(),
 	}
+	unlock := a.lockQuarantineVM(vm.Name)
 	ledger, err := quarantine.LoadLedger(vm.Directory)
 	if err != nil {
+		unlock()
 		return batch, err
 	}
 	quarantine.UpsertBatch(&ledger, batch)
 	if err := quarantine.SaveLedger(vm.Directory, ledger); err != nil {
+		unlock()
 		return batch, err
 	}
+	unlock()
 
 	jobID := fmt.Sprintf("q-%d", now.UnixNano())
 	waitCh := srv.DispatchQuarantineJob(vmKey, guesttools.QuarantineJob{
@@ -77,10 +98,12 @@ func (a *App) RunVMQuarantine(name string, categories []string, userConfirmed bo
 		BatchID:    batchID,
 		Categories: cleanCats,
 	})
+	defer srv.ClearQuarantineWaiter(vmKey, jobID)
 	a.emit("reims:quarantine-updated", map[string]string{"vm": vm.Name})
 
 	select {
 	case receipt := <-waitCh:
+		unlock := a.lockQuarantineVM(vm.Name)
 		ledger, loadErr := quarantine.LoadLedger(vm.Directory)
 		if loadErr == nil {
 			if updated, ok := quarantine.ApplyReceipt(&ledger, receipt, time.Now()); ok {
@@ -88,8 +111,9 @@ func (a *App) RunVMQuarantine(name string, categories []string, userConfirmed bo
 				_ = quarantine.SaveLedger(vm.Directory, ledger)
 			}
 		}
+		unlock()
 		a.emit("reims:quarantine-updated", map[string]string{"vm": vm.Name})
-	case <-time.After(8 * time.Second):
+	case <-time.After(12 * time.Second):
 	}
 	return batch, nil
 }
@@ -109,8 +133,10 @@ func (a *App) RestoreVMQuarantineBatch(name, batchID string, userConfirmed bool)
 		return batch, err
 	}
 
+	unlock := a.lockQuarantineVM(vm.Name)
 	ledger, err := quarantine.LoadLedger(vm.Directory)
 	if err != nil {
+		unlock()
 		return batch, err
 	}
 	foundIdx := -1
@@ -120,25 +146,45 @@ func (a *App) RestoreVMQuarantineBatch(name, batchID string, userConfirmed bool)
 			break
 		}
 	}
-	if foundIdx < 0 || ledger.Batches[foundIdx].Status != "quarantined" {
+	canRestore := false
+	if foundIdx >= 0 {
+		b := ledger.Batches[foundIdx]
+		if b.Status == "quarantined" {
+			canRestore = true
+		} else if b.Status == "failed" {
+			for _, it := range b.Items {
+				if !it.Restored && strings.TrimSpace(it.QuarantinedPath) != "" {
+					canRestore = true
+					break
+				}
+			}
+		}
+	}
+	if !canRestore {
+		unlock()
 		return batch, networkmsg.Error("quarantine_batch_not_found", nil)
 	}
 
 	ledger.Batches[foundIdx].Status = "restoring"
 	batch = ledger.Batches[foundIdx]
 	if err := quarantine.SaveLedger(vm.Directory, ledger); err != nil {
+		unlock()
 		return batch, err
 	}
+	unlock()
 
+	jobID := fmt.Sprintf("r-%d", time.Now().UnixNano())
 	waitCh := srv.DispatchQuarantineJob(vmKey, guesttools.QuarantineJob{
-		JobID:   fmt.Sprintf("r-%d", time.Now().UnixNano()),
+		JobID:   jobID,
 		Action:  "restore",
 		BatchID: batchID,
 	})
+	defer srv.ClearQuarantineWaiter(vmKey, jobID)
 	a.emit("reims:quarantine-updated", map[string]string{"vm": vm.Name})
 
 	select {
 	case receipt := <-waitCh:
+		unlock := a.lockQuarantineVM(vm.Name)
 		ledger, loadErr := quarantine.LoadLedger(vm.Directory)
 		if loadErr == nil {
 			if updated, ok := quarantine.ApplyReceipt(&ledger, receipt, time.Now()); ok {
@@ -146,8 +192,9 @@ func (a *App) RestoreVMQuarantineBatch(name, batchID string, userConfirmed bool)
 				_ = quarantine.SaveLedger(vm.Directory, ledger)
 			}
 		}
+		unlock()
 		a.emit("reims:quarantine-updated", map[string]string{"vm": vm.Name})
-	case <-time.After(8 * time.Second):
+	case <-time.After(12 * time.Second):
 	}
 	return batch, nil
 }
@@ -160,6 +207,8 @@ func (a *App) handleGuestQuarantineResult(_, vmName string, receipt quarantine.Q
 	if err != nil || vm.Directory == "" {
 		return
 	}
+	unlock := a.lockQuarantineVM(vm.Name)
+	defer unlock()
 	ledger, err := quarantine.LoadLedger(vm.Directory)
 	if err != nil {
 		return

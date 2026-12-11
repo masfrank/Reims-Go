@@ -415,7 +415,7 @@ func (a *App) GetVMNetworkPlan(name, mode, uplink string) (result VMNetworkPlan,
 		if !a.proxyPluginEnabled() {
 			return result, networkmsg.Error("proxy_plugin_disabled", nil)
 		}
-		if _, err := a.resolveProxyRuntimeConfig(name); err != nil {
+		if _, err := a.resolveProxyRuntimeConfigReadOnly(name); err != nil {
 			return result, err
 		}
 		return VMNetworkPlan{NpcapInstalled: true, RunningVMs: []string{}}, nil
@@ -675,7 +675,7 @@ func (a *App) prepareProxyNetwork(ctx context.Context, c networkControlClient, d
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err = a.ensureProxyBridge(d.Name, d.Directory, a.activeQemuPath(), mac, sockPath, runtimeCfg)
+	_, err = a.ensureProxyBridgeWithOptions(d.Name, d.Directory, a.activeQemuPath(), mac, sockPath, runtimeCfg, preserveExisting)
 	return err
 }
 
@@ -707,4 +707,12 @@ func (a *App) registerExistingProxyBridges(ctx context.Context) {
 			a.emitVMLog(vm.Name, networkmsg.Text(a.locale(), "log.proxy_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
 		}
 	}
+}
+
+func (a *App) saveProxyNetworkIntent(vmName, vmDir, sockPath string) error {
+	if err := reims.SaveNetworkRecord(vmDir, reims.NetworkRecord{Version: 1, Mode: "proxy", SocketPath: sockPath}); err != nil {
+		return err
+	}
+	a.enforceProxyTimezoneIsolation(vmName, vmDir)
+	return nil
 }

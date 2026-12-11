@@ -193,3 +193,88 @@ func TestRunAuditFullFlowWithMockGeoIPAndDoH(t *testing.T) {
 		t.Fatalf("503 FailOnUnknown=false = %+v", repUnkOpen)
 	}
 }
+
+func TestProbeDNSFailureTraceFallbackAndAutoPinOff(t *testing.T) {
+	sh, sp := startLocalMockSOCKS5(t)
+
+	dnsMode := "servfail"
+	var mu sync.Mutex
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/dns-query":
+			body, _ := io.ReadAll(r.Body)
+			var q dns.Msg
+			_ = q.Unpack(body)
+			resp := new(dns.Msg)
+			resp.SetReply(&q)
+			mu.Lock()
+			cur := dnsMode
+			mu.Unlock()
+			switch cur {
+			case "servfail":
+				resp.Rcode = dns.RcodeServerFailure
+			case "empty":
+				resp.Rcode = dns.RcodeSuccess
+			default:
+				resp.Rcode = dns.RcodeSuccess
+				resp.Answer = []dns.RR{&dns.A{
+					Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+					A:   net.ParseIP("198.51.100.10"),
+				}}
+			}
+			wire, _ := resp.Pack()
+			w.Header().Set("Content-Type", "application/dns-message")
+			_, _ = w.Write(wire)
+		case "/trace":
+			_, _ = io.WriteString(w, "ip=198.51.100.22\nloc=XX\n")
+		case "/geo":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"ip":"198.51.100.22","country_code":"US","region":"Virginia","city":"Ashburn","org":"AS13335 Cloudflare Inc"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	tlsCfg := srv.Client().Transport.(*http.Transport).TLSClientConfig
+	runtimeCfg := proxybridge.RuntimeConfig{
+		ProxyType: "socks5",
+		Host:      sh,
+		Port:      sp,
+		DNSMode:   "doh",
+		DoHURL:    srv.URL + "/dns-query",
+	}
+	dialer := proxybridge.NewDialer(runtimeCfg)
+	if chk := ProbeDNS(context.Background(), dialer, runtimeCfg, tlsCfg); chk.Verdict != VerdictFail {
+		t.Fatalf("SERVFAIL ProbeDNS = %+v, want fail", chk)
+	}
+	mu.Lock()
+	dnsMode = "empty"
+	mu.Unlock()
+	if chk := ProbeDNS(context.Background(), dialer, runtimeCfg, tlsCfg); chk.Verdict != VerdictUnknown || chk.Code != "dns_empty_answer" {
+		t.Fatalf("empty NOERROR ProbeDNS = %+v, want unknown dns_empty_answer", chk)
+	}
+
+	mu.Lock()
+	dnsMode = "ok"
+	mu.Unlock()
+	policy := ExitPolicy{
+		Mode:              GateModeEnforce,
+		BlockedCountries:  DefaultBlockedCountries,
+		AutoPinFirstIP:    false,
+		MaxDistinctIPs48h: 3,
+		MaxCountries48h:   1,
+		FailOnUnknown:     true,
+		Endpoints:         []string{srv.URL + "/trace", srv.URL + "/geo"},
+	}
+	rep := RunAudit(context.Background(), AuditRequest{
+		VMName:      "mac-nopin",
+		Runtime:     runtimeCfg,
+		Policy:      policy,
+		TestTLSConf: tlsCfg,
+	})
+	if rep.Overall != VerdictPass || rep.PinnedIP != "" || rep.Snapshot == nil {
+		t.Fatalf("unexpected audit result with AutoPinFirstIP=false: %+v", rep)
+	}
+	if rep.Snapshot.Country != "US" || rep.Snapshot.ASN != "AS13335" {
+		t.Fatalf("expected XX trace fallback merge + AS extraction, got %+v", rep.Snapshot)
+	}
+}

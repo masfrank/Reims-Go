@@ -2,8 +2,8 @@ package app
 
 import (
 	"context"
-	"crypto/tls"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -13,27 +13,72 @@ import (
 	"github.com/Nwflower/reims-go/internal/proxybridge"
 )
 
+func normalizeVMMapKey(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+func (a *App) lockEgressVM(name string) func() {
+	key := normalizeVMMapKey(name)
+	a.egressOpMu.Lock()
+	if a.egressOpLocks == nil {
+		a.egressOpLocks = make(map[string]*sync.Mutex)
+	}
+	mu := a.egressOpLocks[key]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		a.egressOpLocks[key] = mu
+	}
+	a.egressOpMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (a *App) forgetVMEgressState(name string) {
+	key := normalizeVMMapKey(name)
+	if key == "" {
+		return
+	}
+	a.stopProxyEgressMonitor(name)
+	a.egressMu.Lock()
+	delete(a.egressReports, key)
+	delete(a.egressVMDirs, key)
+	a.egressMu.Unlock()
+
+	a.egressOpMu.Lock()
+	delete(a.egressOpLocks, key)
+	a.egressOpMu.Unlock()
+
+	a.proxyMu.Lock()
+	delete(a.proxyProviderVMs, key)
+	a.proxyMu.Unlock()
+}
+
 func (a *App) rememberProxyVMDir(name, vmDir string) {
-	if strings.TrimSpace(name) == "" || strings.TrimSpace(vmDir) == "" {
+	key := normalizeVMMapKey(name)
+	if key == "" || strings.TrimSpace(vmDir) == "" {
 		return
 	}
 	a.egressMu.Lock()
 	if a.egressVMDirs == nil {
 		a.egressVMDirs = make(map[string]string)
 	}
-	a.egressVMDirs[name] = vmDir
+	a.egressVMDirs[key] = vmDir
 	a.egressMu.Unlock()
 }
 
 func (a *App) resolveProxyVMDir(name string) string {
+	key := normalizeVMMapKey(name)
+	if key == "" {
+		return ""
+	}
 	a.egressMu.Lock()
-	dir := a.egressVMDirs[name]
+	dir := a.egressVMDirs[key]
 	a.egressMu.Unlock()
 	if dir != "" {
 		return dir
 	}
 	a.proxyMu.Lock()
-	if b := a.proxyBridges[name]; b != nil {
+	if b := a.proxyBridges[key]; b != nil {
 		dir = b.Config().VMDir
 	}
 	a.proxyMu.Unlock()
@@ -47,7 +92,7 @@ func (a *App) resolveProxyVMDir(name string) string {
 	return ""
 }
 
-func (a *App) resolveEgressPolicy(vmName string) (egressguard.ExitPolicy, *tls.Config) {
+func (a *App) resolveEgressPolicy(vmName string) egressguard.ExitPolicy {
 	policy := egressguard.ExitPolicy{
 		Mode:              egressguard.GateModeEnforce,
 		AutoPinFirstIP:    true,
@@ -82,11 +127,21 @@ func (a *App) resolveEgressPolicy(vmName string) (egressguard.ExitPolicy, *tls.C
 		policy.Endpoints = append([]string(nil), a.egressProbeEndpoints...)
 	}
 	a.egressMu.Unlock()
-	return egressguard.NormalizePolicy(policy), nil
+	return egressguard.NormalizePolicy(policy)
+}
+
+func effectivePinnedIP(policy egressguard.ExitPolicy, st egressguard.VMState) string {
+	if pin := strings.TrimSpace(policy.PinExitIP); pin != "" {
+		return pin
+	}
+	if policy.AutoPinFirstIP {
+		return strings.TrimSpace(st.PinnedIP)
+	}
+	return ""
 }
 
 func (a *App) preStartProxyEgressGate(ctx context.Context, vmName, vmDir string, cfg proxybridge.RuntimeConfig) error {
-	policy, _ := a.resolveEgressPolicy(vmName)
+	policy := a.resolveEgressPolicy(vmName)
 	if policy.Mode == egressguard.GateModeOff {
 		return nil
 	}
@@ -106,18 +161,20 @@ func (a *App) runAndApplyProxyEgress(
 	bridge *proxybridge.Bridge,
 	persist bool,
 ) egressguard.StatusReport {
-	policy, tlsConf := a.resolveEgressPolicy(vmName)
+	unlock := a.lockEgressVM(vmName)
+	defer unlock()
+
+	policy := a.resolveEgressPolicy(vmName)
 	st, _ := egressguard.LoadState(vmDir)
 	now := time.Now()
 	st.History = egressguard.PruneHistory(st.History, now)
 
 	rep := egressguard.RunAudit(ctx, egressguard.AuditRequest{
-		VMName:      vmName,
-		Runtime:     cfg,
-		Policy:      policy,
-		State:       st,
-		Bridge:      bridge,
-		TestTLSConf: tlsConf,
+		VMName:  vmName,
+		Runtime: cfg,
+		Policy:  policy,
+		State:   st,
+		Bridge:  bridge,
 	})
 	if persist {
 		egressguard.RecordObservation(&st, rep.Snapshot, policy, rep.Overall, now)
@@ -125,17 +182,22 @@ func (a *App) runAndApplyProxyEgress(
 			a.emitVMLog(vmName, "[egress] persist state failed: "+err.Error())
 		}
 	}
-	rep.PinnedIP = firstNonEmptyStr(policy.PinExitIP, st.PinnedIP)
+	rep.PinnedIP = effectivePinnedIP(policy, st)
 	rep.HistoryCount = len(st.History)
+	a.applyEgressReportLocked(vmName, vmDir, bridge, rep)
+	return rep
+}
 
+func (a *App) applyEgressReportLocked(vmName, vmDir string, bridge *proxybridge.Bridge, rep egressguard.StatusReport) {
+	key := normalizeVMMapKey(vmName)
 	a.egressMu.Lock()
-	prev := a.egressReports[vmName]
+	prev := a.egressReports[key]
 	prevOpen := prev == nil || prev.LeaseOpen
 	cp := rep
 	if a.egressReports == nil {
 		a.egressReports = make(map[string]*egressguard.StatusReport)
 	}
-	a.egressReports[vmName] = &cp
+	a.egressReports[key] = &cp
 	a.egressMu.Unlock()
 
 	if bridge != nil {
@@ -165,12 +227,15 @@ func (a *App) runAndApplyProxyEgress(
 	}
 	a.syncProxyEgressGuestEnv(vmName, vmDir, rep)
 	a.emit("reims:egress-updated", map[string]string{"vm": vmName})
-	return rep
 }
 
 func (a *App) startProxyEgressMonitor(vmName, vmDir string) {
+	key := normalizeVMMapKey(vmName)
+	if key == "" {
+		return
+	}
 	a.stopProxyEgressMonitor(vmName)
-	policy, _ := a.resolveEgressPolicy(vmName)
+	policy := a.resolveEgressPolicy(vmName)
 	if policy.Mode == egressguard.GateModeOff || policy.CheckIntervalSec <= 0 {
 		return
 	}
@@ -179,7 +244,7 @@ func (a *App) startProxyEgressMonitor(vmName, vmDir string) {
 	if a.egressMonitors == nil {
 		a.egressMonitors = make(map[string]context.CancelFunc)
 	}
-	a.egressMonitors[vmName] = cancel
+	a.egressMonitors[key] = cancel
 	a.egressMu.Unlock()
 
 	interval := time.Duration(policy.CheckIntervalSec) * time.Second
@@ -193,7 +258,7 @@ func (a *App) startProxyEgressMonitor(vmName, vmDir string) {
 			case <-ticker.C:
 			}
 			a.proxyMu.Lock()
-			bridge := a.proxyBridges[vmName]
+			bridge := a.proxyBridges[key]
 			a.proxyMu.Unlock()
 			if bridge == nil {
 				return
@@ -213,9 +278,10 @@ func (a *App) startProxyEgressMonitor(vmName, vmDir string) {
 }
 
 func (a *App) stopProxyEgressMonitor(vmName string) {
+	key := normalizeVMMapKey(vmName)
 	a.egressMu.Lock()
-	cancel := a.egressMonitors[vmName]
-	delete(a.egressMonitors, vmName)
+	cancel := a.egressMonitors[key]
+	delete(a.egressMonitors, key)
 	a.egressMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -238,27 +304,34 @@ func (a *App) recheckRunningProxyEgress(targets []proxyBridgeTarget) {
 	for _, t := range targets {
 		dir := t.bridge.Config().VMDir
 		a.rememberProxyVMDir(t.name, dir)
-		policy, _ := a.resolveEgressPolicy(t.name)
+		policy := a.resolveEgressPolicy(t.name)
 		if policy.Mode == egressguard.GateModeOff {
-			t.bridge.SetGateBlocked(false, "")
 			a.stopProxyEgressMonitor(t.name)
 			cfg, err := a.resolveProxyRuntimeConfig(t.name)
-			if err == nil {
-				a.runAndApplyProxyEgress(a.baseCtx(), t.name, dir, cfg, t.bridge, false)
+			if err != nil {
+				t.bridge.SetGateBlocked(true, err.Error())
+				continue
 			}
+			t.bridge.SetGateBlocked(false, "")
+			a.runAndApplyProxyEgress(a.baseCtx(), t.name, dir, cfg, t.bridge, false)
 			continue
 		}
-		go func(target proxyBridgeTarget, vmDir string) {
+		go func(target proxyBridgeTarget, vmDir string, timeoutSec int) {
 			cfg, err := a.resolveProxyRuntimeConfig(target.name)
 			if err != nil {
 				target.bridge.SetGateBlocked(true, err.Error())
 				return
 			}
-			probeCtx, cancel := context.WithTimeout(a.baseCtx(), time.Duration(policy.ProbeTimeoutSec+5)*time.Second)
+			probeCtx, cancel := context.WithTimeout(a.baseCtx(), time.Duration(timeoutSec+5)*time.Second)
 			defer cancel()
 			a.runAndApplyProxyEgress(probeCtx, target.name, vmDir, cfg, target.bridge, true)
-			a.startProxyEgressMonitor(target.name, vmDir)
-		}(t, dir)
+			a.proxyMu.Lock()
+			stillActive := a.proxyBridges[normalizeVMMapKey(target.name)] == target.bridge
+			a.proxyMu.Unlock()
+			if stillActive {
+				a.startProxyEgressMonitor(target.name, vmDir)
+			}
+		}(t, dir, policy.ProbeTimeoutSec)
 	}
 }
 
@@ -268,12 +341,13 @@ func (a *App) GetVMProxyEgressStatus(name string) (report egressguard.StatusRepo
 	if strings.TrimSpace(name) == "" {
 		return report, networkmsg.Error("vm_name_missing", nil)
 	}
-	policy, _ := a.resolveEgressPolicy(name)
+	key := normalizeVMMapKey(name)
+	policy := a.resolveEgressPolicy(name)
 	vmDir := a.resolveProxyVMDir(name)
 	st, _ := egressguard.LoadState(vmDir)
 
 	a.egressMu.Lock()
-	cached := a.egressReports[name]
+	cached := a.egressReports[key]
 	a.egressMu.Unlock()
 
 	if cached != nil {
@@ -289,7 +363,7 @@ func (a *App) GetVMProxyEgressStatus(name string) (report egressguard.StatusRepo
 			GateMode:     policy.Mode,
 			Overall:      overall,
 			LeaseOpen:    true,
-			PinnedIP:     firstNonEmptyStr(policy.PinExitIP, st.PinnedIP),
+			PinnedIP:     effectivePinnedIP(policy, st),
 			HistoryCount: len(st.History),
 			Snapshot:     st.LastExit,
 			Checks: []egressguard.ProbeCheck{
@@ -300,7 +374,7 @@ func (a *App) GetVMProxyEgressStatus(name string) (report egressguard.StatusRepo
 	}
 
 	a.proxyMu.Lock()
-	bridge := a.proxyBridges[name]
+	bridge := a.proxyBridges[key]
 	a.proxyMu.Unlock()
 	if bridge != nil {
 		blocked, reason := bridge.GateStatus()
@@ -327,10 +401,10 @@ func (a *App) CheckVMProxyEgress(name string) (report egressguard.StatusReport, 
 		return report, err
 	}
 	a.proxyMu.Lock()
-	bridge := a.proxyBridges[name]
+	bridge := a.proxyBridges[normalizeVMMapKey(name)]
 	a.proxyMu.Unlock()
 	vmDir := a.resolveProxyVMDir(name)
-	policy, _ := a.resolveEgressPolicy(name)
+	policy := a.resolveEgressPolicy(name)
 	probeCtx, cancel := context.WithTimeout(a.baseCtx(), time.Duration(policy.ProbeTimeoutSec+5)*time.Second)
 	defer cancel()
 	return a.runAndApplyProxyEgress(probeCtx, name, vmDir, cfg, bridge, true), nil
@@ -350,39 +424,88 @@ func (a *App) ApproveVMProxyExit(name string) (report egressguard.StatusReport, 
 	if err != nil {
 		return report, err
 	}
-	policy, tlsConf := a.resolveEgressPolicy(name)
+	policy := a.resolveEgressPolicy(name)
 	vmDir := a.resolveProxyVMDir(name)
 	a.proxyMu.Lock()
-	bridge := a.proxyBridges[name]
+	bridge := a.proxyBridges[normalizeVMMapKey(name)]
 	a.proxyMu.Unlock()
 
 	probeCtx, cancel := context.WithTimeout(a.baseCtx(), time.Duration(policy.ProbeTimeoutSec+5)*time.Second)
 	defer cancel()
 	pre := egressguard.RunAudit(probeCtx, egressguard.AuditRequest{
-		VMName:      name,
-		Runtime:     cfg,
-		Policy:      policy,
-		Bridge:      bridge,
-		TestTLSConf: tlsConf,
+		VMName:  name,
+		Runtime: cfg,
+		Policy:  policy,
+		Bridge:  bridge,
 	})
 	if pre.Snapshot == nil || strings.TrimSpace(pre.Snapshot.IP) == "" {
 		reason := firstNonEmptyStr(pre.LeaseRevokedReason, "egress_probe_unknown")
 		return pre, networkmsg.Error("egress_gate_blocked", nil, "reason", reason)
 	}
 	for _, c := range pre.Checks {
-		if c.ID == "policy_country" && c.Verdict != egressguard.VerdictPass {
-			a.emit("reims:egress-updated", map[string]string{"vm": name})
-			return pre, networkmsg.Error("egress_gate_blocked", nil, "reason", c.Code)
+		switch c.ID {
+		case "policy_country", "probe_dns", "killswitch_ipv6", "killswitch_stun":
+			if c.Verdict != egressguard.VerdictPass {
+				a.emit("reims:egress-updated", map[string]string{"vm": name})
+				return pre, networkmsg.Error("egress_gate_blocked", nil, "reason", firstNonEmptyStr(c.Code, c.ID))
+			}
+		case "policy_ip_pin":
+			if strings.TrimSpace(policy.PinExitIP) != "" && c.Verdict != egressguard.VerdictPass {
+				a.emit("reims:egress-updated", map[string]string{"vm": name})
+				return pre, networkmsg.Error("egress_gate_blocked", nil, "reason", firstNonEmptyStr(c.Code, c.ID))
+			}
 		}
 	}
 
+	unlock := a.lockEgressVM(name)
+	defer unlock()
+
+	now := time.Now()
 	st, _ := egressguard.LoadState(vmDir)
-	egressguard.ApproveExit(&st, pre.Snapshot, time.Now())
+	st.History = egressguard.PruneHistory(st.History, now)
+	egressguard.ApproveExit(&st, pre.Snapshot, now)
 	if err := egressguard.SaveState(vmDir, st); err != nil {
 		return pre, err
 	}
-	report = a.runAndApplyProxyEgress(probeCtx, name, vmDir, cfg, bridge, false)
-	if bridge != nil && !report.LeaseOpen {
+
+	effectivePin := effectivePinnedIP(policy, st)
+	checks, overall, distinctIPs, countries, needsApproval, reason := egressguard.EvaluateExit(
+		policy, pre.Snapshot, nil, false, st.History, effectivePin, st.ApprovedAt, now,
+	)
+	for _, c := range pre.Checks {
+		if c.ID == "probe_dns" || c.ID == "killswitch_ipv6" || c.ID == "killswitch_stun" {
+			checks = append(checks, c)
+		}
+	}
+	leaseOpen := true
+	revokedReason := ""
+	if policy.Mode == egressguard.GateModeAudit {
+		if overall != egressguard.VerdictPass {
+			revokedReason = reason
+		}
+	} else if policy.Mode != egressguard.GateModeOff {
+		if !(overall == egressguard.VerdictPass || (overall == egressguard.VerdictUnknown && !policy.FailOnUnknown)) {
+			leaseOpen = false
+			revokedReason = reason
+		}
+	}
+	report = egressguard.StatusReport{
+		VMName:             name,
+		GateMode:           policy.Mode,
+		Overall:            overall,
+		LeaseOpen:          leaseOpen,
+		LeaseRevokedReason: revokedReason,
+		PinnedIP:           effectivePin,
+		HistoryCount:       len(st.History),
+		DistinctIPs48h:     distinctIPs,
+		Countries48h:       countries,
+		NeedsApproval:      needsApproval,
+		Snapshot:           pre.Snapshot,
+		Checks:             checks,
+		CheckedAt:          now.UnixMilli(),
+	}
+	a.applyEgressReportLocked(name, vmDir, bridge, report)
+	if !report.LeaseOpen {
 		return report, networkmsg.Error("egress_gate_blocked", nil, "reason", report.LeaseRevokedReason)
 	}
 	return report, nil

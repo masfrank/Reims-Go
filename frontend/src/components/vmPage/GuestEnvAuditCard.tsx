@@ -33,6 +33,7 @@ const CHECK_LABEL_KEYS: Record<string, I18nKey> = {
   env_fonts_input: 'guestEnvCheckFontsInput',
   env_tool_conflicts: 'guestEnvCheckTools',
   env_var_pollution: 'guestEnvCheckEnvVars',
+  env_hostname: 'guestEnvCheckHostname',
 }
 
 const VERDICT_LABEL_KEYS: Record<GuestEnvVerdict, I18nKey> = {

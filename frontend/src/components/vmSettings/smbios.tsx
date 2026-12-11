@@ -1,4 +1,4 @@
-import { Copy, Eye, EyeOff, Shuffle } from 'lucide-react'
+import { Copy, Eye, EyeOff, RotateCcw, Shuffle } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, parseAppError, t } from '../../i18n'
 import { Locale, SMBIOSIdentity, VMDetail } from '../../types'
@@ -76,15 +76,13 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
     setSmbiosModalErr('')
     setSmbiosBusy('apply')
     try {
-      const updated = rotateMAC
-        ? await api.RotateVMHardwareIdentity(detail.name, smbios?.model || smbiosDraft.model || '', true)
-        : await api.ApplyVMSMBIOS(detail.name, {
-            model: smbios?.model || smbiosDraft.model || '',
-            serial: smbiosDraft.serial,
-            mlb: smbiosDraft.mlb,
-            uuid: smbiosDraft.uuid,
-            rom: smbios?.rom || '',
-          })
+      const updated = await api.ApplyVMSMBIOS(detail.name, {
+        model: smbios?.model || smbiosDraft.model || '',
+        serial: smbiosDraft.serial,
+        mlb: smbiosDraft.mlb,
+        uuid: smbiosDraft.uuid,
+        rom: rotateMAC ? 'rotate' : '',
+      })
       setSmbios(updated)
       setRomRotated(rotateMAC)
       setSmbiosOpen(false)
@@ -96,10 +94,26 @@ export function useSMBIOS(detail: VMDetail, running: boolean) {
     }
   }
 
+  const handleQuickRotate = async () => {
+    if (smbiosLocked || smbiosBusy) return
+    setSmbiosErr('')
+    setSmbiosBusy('apply')
+    try {
+      const updated = await api.RotateVMHardwareIdentity(detail.name, smbios?.model ?? '', true)
+      setSmbios(updated)
+      setRomRotated(true)
+      setSmbiosApplied(true)
+    } catch (e) {
+      setSmbiosErr(parseAppError(e).summary)
+    } finally {
+      setSmbiosBusy('')
+    }
+  }
+
   return {
     smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosOpen, setSmbiosOpen, smbiosDraft,
     setSmbiosDraft, smbiosBusy, smbiosModalErr, smbiosApplied, romRotated, rotateMAC, setRotateMAC,
-    smbiosLocked, openSmbiosRotate, handleGenerateSmbios, handleApplySmbios,
+    smbiosLocked, openSmbiosRotate, handleGenerateSmbios, handleApplySmbios, handleQuickRotate,
   }
 }
 
@@ -111,7 +125,7 @@ interface Props {
 
 export const SMBIOSSection: React.FC<Props> = ({ locale, state, onCopy }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const { smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosApplied, romRotated, smbiosLocked, openSmbiosRotate } = state
+  const { smbios, smbiosErr, smbiosReveal, setSmbiosReveal, smbiosApplied, romRotated, smbiosLocked, smbiosBusy, openSmbiosRotate, handleQuickRotate } = state
   return (
     <SetGroup title={tr('smbiosTitle')} note={tr('smbiosCheckHint')}>
       <SetRow
@@ -120,14 +134,23 @@ export const SMBIOSSection: React.FC<Props> = ({ locale, state, onCopy }) => {
         disabled={smbiosLocked}
         reason={tr('smbiosStopRequired')}
         control={
-          <Button
-            variant="secondary"
-            icon={<Shuffle size={13} aria-hidden="true" />}
-            disabled={smbiosLocked || !smbios}
-            onClick={openSmbiosRotate}
-          >
-            {tr('smbiosRotateBtn')}
-          </Button>
+          <span className="hstack">
+            <IconButton
+              small
+              label={tr('smbiosRotateWithMAC')}
+              icon={<RotateCcw size={13} />}
+              disabled={smbiosLocked || !smbios || !!smbiosBusy}
+              onClick={() => void handleQuickRotate()}
+            />
+            <Button
+              variant="secondary"
+              icon={<Shuffle size={13} aria-hidden="true" />}
+              disabled={smbiosLocked || !smbios || !!smbiosBusy}
+              onClick={openSmbiosRotate}
+            >
+              {tr('smbiosRotateBtn')}
+            </Button>
+          </span>
         }
       />
       {smbiosErr && <div className="notice notice-error" role="alert">{tr('smbiosLoadFailed')}: {smbiosErr}</div>}

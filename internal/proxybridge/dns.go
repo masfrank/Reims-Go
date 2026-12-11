@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	maxDNSInFlight = 48
-	maxUDPDNSBytes = 1232
-	maxDNSCache    = 2048
+	maxDNSInFlight  = 48
+	maxUDPDNSBytes  = 1232
+	maxDNSCache     = 2048
 	dnsQueryTimeout = 8 * time.Second
 )
 
@@ -35,13 +35,15 @@ type dnsCacheEntry struct {
 }
 
 type fakeIPEntry struct {
-	epoch  uint64
-	domain string
+	epoch    uint64
+	domain   string
+	lastUsed uint64
 }
 
 type dnsResolver struct {
 	mu          sync.Mutex
 	epoch       uint64
+	fakeEpoch   uint64
 	cfg         RuntimeConfig
 	dialer      *Dialer
 	httpClient  *http.Client
@@ -50,13 +52,16 @@ type dnsResolver struct {
 	ipToDomain  map[netip.Addr]fakeIPEntry
 	domainToIP  map[string]netip.Addr
 	nextFakeOff uint32
+	fakeUseSeq  uint64
 	tlsConfig   *tls.Config // Optional override used in loopback tests.
 }
 
 func newDNSResolver(cfg RuntimeConfig, dialer *Dialer) *dnsResolver {
+	norm := NormalizeRuntimeConfig(cfg)
 	r := &dnsResolver{
 		epoch:      1,
-		cfg:        NormalizeRuntimeConfig(cfg),
+		fakeEpoch:  1,
+		cfg:        norm,
 		dialer:     dialer,
 		sem:        make(chan struct{}, maxDNSInFlight),
 		cache:      make(map[dnsCacheKey]dnsCacheEntry),
@@ -83,19 +88,33 @@ func (r *dnsResolver) rebuildHTTPClientLocked() {
 	}
 }
 
-func (r *dnsResolver) Update(cfg RuntimeConfig, dialer *Dialer) {
+// FlushCache increments cache epoch and closes idle DoH sockets without resetting active FakeIP bindings.
+func (r *dnsResolver) FlushCache() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.httpClient != nil {
 		r.httpClient.CloseIdleConnections()
 	}
 	r.epoch++
-	r.cfg = NormalizeRuntimeConfig(cfg)
+	r.cache = make(map[dnsCacheKey]dnsCacheEntry)
+}
+
+func (r *dnsResolver) Update(cfg RuntimeConfig, dialer *Dialer) {
+	norm := NormalizeRuntimeConfig(cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.httpClient != nil {
+		r.httpClient.CloseIdleConnections()
+	}
+	r.epoch++
+	r.fakeEpoch++
+	r.cfg = norm
 	r.dialer = dialer
 	r.cache = make(map[dnsCacheKey]dnsCacheEntry)
 	r.ipToDomain = make(map[netip.Addr]fakeIPEntry)
 	r.domainToIP = make(map[string]netip.Addr)
 	r.nextFakeOff = 0
+	r.fakeUseSeq = 0
 	r.rebuildHTTPClientLocked()
 }
 
@@ -103,18 +122,21 @@ func (r *dnsResolver) LookupFakeIP(ip netip.Addr) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ent, ok := r.ipToDomain[ip.Unmap()]
-	if !ok || ent.epoch != r.epoch {
+	if !ok || ent.epoch != r.fakeEpoch {
 		return "", false
 	}
+	r.fakeUseSeq++
+	ent.lastUsed = r.fakeUseSeq
+	r.ipToDomain[ip.Unmap()] = ent
 	return ent.domain, true
 }
 
 func (r *dnsResolver) HandlePacket(ctx context.Context, raw []byte, maxBytes int) []byte {
 	var req dns.Msg
-	if err := req.Unpack(raw); err != nil {
+	if err := req.Unpack(raw); err != nil || req.Response {
 		return nil
 	}
-	if len(req.Question) == 0 {
+	if len(req.Question) != 1 {
 		return packDNSFailure(&req, dns.RcodeFormatError, maxBytes)
 	}
 	select {
@@ -128,38 +150,37 @@ func (r *dnsResolver) HandlePacket(ctx context.Context, raw []byte, maxBytes int
 	if q.Qclass != dns.ClassINET {
 		return packDNSFailure(&req, dns.RcodeRefused, maxBytes)
 	}
-	// Suppress IPv6 resolution immediately so guest macOS never leaks or stalls on AAAA.
-	if q.Qtype == dns.TypeAAAA {
+	// Suppress IPv6, SVCB/HTTPS (including HTTP/3 ALPN hints), and ANY queries immediately.
+	if q.Qtype == dns.TypeAAAA || q.Qtype == dns.TypeHTTPS || q.Qtype == dns.TypeSVCB || q.Qtype == dns.TypeANY {
 		return packDNSEmptyNoError(&req, maxBytes)
 	}
 
 	r.mu.Lock()
 	epoch := r.epoch
+	fakeEpoch := r.fakeEpoch
 	cfg := r.cfg
 	client := r.httpClient
 	dialer := r.dialer
 	r.mu.Unlock()
 
 	if cfg.DNSMode == dnsModeFakeIP {
-		return r.handleFakeIP(&req, q, epoch, maxBytes)
+		return r.handleFakeIP(&req, q, fakeEpoch, cfg.AllowLAN, maxBytes)
 	}
 
-	if q.Qtype == dns.TypeA {
-		if domain, err := ValidateDomain(q.Name); err != nil {
-			if isBlockedLocalQuery(q.Name) {
-				return packDNSFailure(&req, dns.RcodeNameError, maxBytes)
-			}
-			_ = domain
-		}
-	} else if isBlockedLocalQuery(q.Name) {
+	if isBlockedLocalQuery(q.Name) {
 		return packDNSFailure(&req, dns.RcodeNameError, maxBytes)
+	}
+	if !cfg.AllowLAN && isRebindPrivateDomain(q.Name) {
+		return packDNSFailure(&req, dns.RcodeRefused, maxBytes)
 	}
 
 	key := dnsCacheKey{epoch: epoch, qname: strings.ToLower(q.Name), qtype: q.Qtype}
 	if cached := r.getCached(key); cached != nil {
-		resp := cached.Copy()
-		resp.Id = req.Id
-		return packDNSReply(resp, &req, maxBytes)
+		cached.Id = req.Id
+		if len(cached.Question) > 0 {
+			cached.Question[0].Name = q.Name
+		}
+		return packDNSReply(cached, &req, maxBytes)
 	}
 
 	qctx, cancel := context.WithTimeout(ctx, dnsQueryTimeout)
@@ -185,22 +206,25 @@ func (r *dnsResolver) HandlePacket(ctx context.Context, raw []byte, maxBytes int
 		return packDNSFailure(&req, dns.RcodeServerFailure, maxBytes)
 	}
 	resp.Id = req.Id
-	if !cfg.AllowLAN && !hasOnlyAllowedAnswers(&resp) {
+	if !hasOnlyAllowedAnswers(&resp, cfg.AllowLAN) {
 		return packDNSFailure(&req, dns.RcodeRefused, maxBytes)
 	}
 	r.putCached(key, &resp)
 	return packDNSReply(&resp, &req, maxBytes)
 }
 
-func (r *dnsResolver) handleFakeIP(req *dns.Msg, q dns.Question, epoch uint64, maxBytes int) []byte {
+func (r *dnsResolver) handleFakeIP(req *dns.Msg, q dns.Question, fakeEpoch uint64, allowLAN bool, maxBytes int) []byte {
 	domain, err := ValidateDomain(q.Name)
 	if err != nil {
 		return packDNSFailure(req, dns.RcodeNameError, maxBytes)
 	}
+	if !allowLAN && isRebindPrivateDomain(domain) {
+		return packDNSFailure(req, dns.RcodeRefused, maxBytes)
+	}
 	if q.Qtype != dns.TypeA {
 		return packDNSEmptyNoError(req, maxBytes)
 	}
-	ip, ok := r.assignFakeIP(epoch, domain)
+	ip, ok := r.assignFakeIP(fakeEpoch, domain)
 	if !ok {
 		return packDNSFailure(req, dns.RcodeServerFailure, maxBytes)
 	}
@@ -216,13 +240,18 @@ func (r *dnsResolver) handleFakeIP(req *dns.Msg, q dns.Question, epoch uint64, m
 	return packDNSReply(resp, req, maxBytes)
 }
 
-func (r *dnsResolver) assignFakeIP(epoch uint64, domain string) (netip.Addr, bool) {
+func (r *dnsResolver) assignFakeIP(fakeEpoch uint64, domain string) (netip.Addr, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.epoch != epoch {
+	if r.fakeEpoch != fakeEpoch {
 		return netip.Addr{}, false
 	}
+	r.fakeUseSeq++
 	if existing, ok := r.domainToIP[domain]; ok {
+		if ent, ok := r.ipToDomain[existing]; ok {
+			ent.lastUsed = r.fakeUseSeq
+			r.ipToDomain[existing] = ent
+		}
 		return existing, true
 	}
 	const minOffset uint32 = 10
@@ -235,32 +264,64 @@ func (r *dnsResolver) assignFakeIP(epoch uint64, domain string) (netip.Addr, boo
 			continue
 		}
 		r.nextFakeOff = (r.nextFakeOff + i + 1) % span
-		r.ipToDomain[ip] = fakeIPEntry{epoch: epoch, domain: domain}
+		r.ipToDomain[ip] = fakeIPEntry{epoch: fakeEpoch, domain: domain, lastUsed: r.fakeUseSeq}
 		r.domainToIP[domain] = ip
 		return ip, true
 	}
-	// Reset fake mapping table only on full pool exhaustion within one epoch.
-	r.ipToDomain = make(map[netip.Addr]fakeIPEntry)
-	r.domainToIP = make(map[string]netip.Addr)
-	ip := netip.AddrFrom4([4]byte{198, 18, 0, 10})
-	r.nextFakeOff = 1
-	r.ipToDomain[ip] = fakeIPEntry{epoch: epoch, domain: domain}
-	r.domainToIP[domain] = ip
-	return ip, true
+
+	// Evict the oldest 1024 entries instead of resetting live connections in flight.
+	evictCount := 0
+	threshold := uint64(0)
+	if r.fakeUseSeq > uint64(len(r.ipToDomain)) {
+		threshold = r.fakeUseSeq - uint64(len(r.ipToDomain)/2)
+	}
+	var reclaimedIP netip.Addr
+	for k, ent := range r.ipToDomain {
+		if ent.lastUsed <= threshold || evictCount < 1024 {
+			delete(r.domainToIP, ent.domain)
+			delete(r.ipToDomain, k)
+			if !reclaimedIP.IsValid() {
+				reclaimedIP = k
+			}
+			evictCount++
+			if evictCount >= 1024 {
+				break
+			}
+		}
+	}
+	if !reclaimedIP.IsValid() {
+		reclaimedIP = netip.AddrFrom4([4]byte{198, 18, 0, 10})
+	}
+	r.ipToDomain[reclaimedIP] = fakeIPEntry{epoch: fakeEpoch, domain: domain, lastUsed: r.fakeUseSeq}
+	r.domainToIP[domain] = reclaimedIP
+	return reclaimedIP, true
 }
 
 func (r *dnsResolver) getCached(key dnsCacheKey) *dns.Msg {
+	now := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ent, ok := r.cache[key]
 	if !ok {
 		return nil
 	}
-	if time.Now().After(ent.expires) {
+	rem := ent.expires.Sub(now)
+	if rem <= 0 {
 		delete(r.cache, key)
 		return nil
 	}
-	return ent.msg
+	resp := ent.msg.Copy()
+	sec := uint32(rem / time.Second)
+	if sec == 0 {
+		sec = 1
+	}
+	for _, rr := range resp.Answer {
+		hdr := rr.Header()
+		if hdr.Ttl > sec {
+			hdr.Ttl = sec
+		}
+	}
+	return resp
 }
 
 func (r *dnsResolver) putCached(key dnsCacheKey, msg *dns.Msg) {
@@ -273,15 +334,30 @@ func (r *dnsResolver) putCached(key dnsCacheKey, msg *dns.Msg) {
 			ttl = t
 		}
 	}
+	now := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if key.epoch != r.epoch {
 		return
 	}
 	if len(r.cache) >= maxDNSCache {
-		clear(r.cache)
+		for k, v := range r.cache {
+			if now.After(v.expires) {
+				delete(r.cache, k)
+			}
+		}
+		if len(r.cache) >= maxDNSCache {
+			evicted := 0
+			for k := range r.cache {
+				delete(r.cache, k)
+				evicted++
+				if evicted >= 256 {
+					break
+				}
+			}
+		}
 	}
-	r.cache[key] = dnsCacheEntry{msg: msg.Copy(), expires: time.Now().Add(ttl)}
+	r.cache[key] = dnsCacheEntry{msg: msg.Copy(), expires: now.Add(ttl)}
 }
 
 func exchangeDoH(ctx context.Context, client *http.Client, urlStr string, wireReq []byte) ([]byte, error) {
@@ -335,24 +411,22 @@ func exchangeTCPDNS(ctx context.Context, dialer *Dialer, serverAddr string, wire
 	return out, nil
 }
 
-func hasOnlyAllowedAnswers(msg *dns.Msg) bool {
-	for _, rr := range msg.Answer {
-		if a, ok := rr.(*dns.A); ok {
-			if ip, ok := netip.AddrFromSlice(a.A.To4()); ok && IsBlockedLANIP(ip) {
+func hasOnlyAllowedAnswers(msg *dns.Msg, allowLAN bool) bool {
+	checkList := func(rrs []dns.RR) bool {
+		for _, rr := range rrs {
+			switch r := rr.(type) {
+			case *dns.AAAA:
 				return false
+			case *dns.A:
+				ip, ok := netip.AddrFromSlice(r.A.To4())
+				if !ok || IsAlwaysBlockedIP(ip) || (!allowLAN && IsBlockedLANIP(ip)) {
+					return false
+				}
 			}
 		}
+		return true
 	}
-	return true
-}
-
-func isBlockedLocalQuery(name string) bool {
-	s := strings.ToLower(strings.TrimSuffix(name, "."))
-	return s == "localhost" ||
-		strings.HasSuffix(s, ".localhost") ||
-		strings.HasSuffix(s, ".local") ||
-		strings.HasSuffix(s, ".internal") ||
-		strings.HasSuffix(s, ".home.arpa")
+	return checkList(msg.Answer) && checkList(msg.Extra)
 }
 
 func packDNSEmptyNoError(req *dns.Msg, maxBytes int) []byte {

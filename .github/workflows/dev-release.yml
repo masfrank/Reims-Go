@@ -162,6 +162,19 @@ jobs:
         shell: pwsh
         run: ./scripts/check-release-artifact.ps1 -Executable "dist-release/reims-go-$env:DEV_VERSION-windows-amd64.exe" -Version $env:DEV_VERSION -Package
 
+      - name: Build optional L3 proxy-host plugin (Windows x64)
+        shell: pwsh
+        run: |
+          $manifest = Get-Content "plugins/proxy-host/plugin.json" -Raw | ConvertFrom-Json
+          $pluginVer = $manifest.version
+          $pluginOut = "dist-release/reims.proxy.host-$pluginVer-windows-amd64.zip"
+          $packerExe = "dist-release/reims-go-$env:DEV_VERSION-windows-amd64.exe"
+          $env:CGO_ENABLED = "0"
+          node scripts/build-proxy-host-plugin.mjs --goos windows --goarch amd64 --out $pluginOut --packer $packerExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash $pluginOut -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  reims.proxy.host-$pluginVer-windows-amd64.zip" | Set-Content -Path "dist-release/SHA256SUMS-plugins.txt" -Encoding ASCII
+
       - name: WebView2 first-launch smoke for manual builds
         if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 3

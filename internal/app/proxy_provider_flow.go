@@ -43,13 +43,13 @@ func (a *App) activeProxyProviderPlugin(mgr *plugin.Manager) (string, bool) {
 	return pluginID, true
 }
 
-func (a *App) resolveExternalProxyProvider(ctx context.Context, mgr *plugin.Manager, vmName string) (proxyProviderEndpoint, bool, error) {
+func (a *App) resolveExternalProxyProviderWithOptions(ctx context.Context, mgr *plugin.Manager, vmName string, allowAutoStart bool) (proxyProviderEndpoint, bool, string, error) {
 	if strings.TrimSpace(vmName) == "" {
-		return proxyProviderEndpoint{}, false, nil
+		return proxyProviderEndpoint{}, false, "", nil
 	}
 	pluginID, ok := a.activeProxyProviderPlugin(mgr)
 	if !ok {
-		return proxyProviderEndpoint{}, false, nil
+		return proxyProviderEndpoint{}, false, "", nil
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -57,41 +57,44 @@ func (a *App) resolveExternalProxyProvider(ctx context.Context, mgr *plugin.Mana
 	callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	raw, err := mgr.Registry().InvokeCommand(callCtx, pluginID, "resolve_vm_proxy", map[string]any{"vm": vmName})
+	raw, err := mgr.Registry().InvokeCommand(callCtx, pluginID, "resolve_vm_proxy", map[string]any{
+		"vm":               vmName,
+		"allow_auto_start": allowAutoStart,
+	})
 	if err != nil {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("external proxy provider (%s): %w", pluginID, err)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("external proxy provider (%s): %w", pluginID, err)
 	}
 	encoded, err := json.Marshal(raw)
 	if err != nil {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("encode proxy provider response: %w", err)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("encode proxy provider response: %w", err)
 	}
 	var ep proxyProviderEndpoint
 	if err := json.Unmarshal(encoded, &ep); err != nil {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("decode proxy provider response: %w", err)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("decode proxy provider response: %w", err)
 	}
 	if !ep.Assigned {
-		return proxyProviderEndpoint{}, false, nil
+		return proxyProviderEndpoint{}, false, "", nil
 	}
 	if !ep.CoreRunning {
 		detail := strings.TrimSpace(ep.CoreError)
 		if detail == "" {
 			detail = "external proxy core is stopped"
 		}
-		return proxyProviderEndpoint{}, false, fmt.Errorf("VM %q is assigned to hosted proxy %q, but external core is not running (%s)", vmName, ep.NodeName, detail)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("VM %q is assigned to hosted proxy %q, but external core is not running (%s)", vmName, ep.NodeName, detail)
 	}
 	if !isLoopbackProxyHost(ep.ProxyHost) {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("proxy provider returned non-loopback host %q; refusing unisolated endpoint", ep.ProxyHost)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("proxy provider returned non-loopback host %q; refusing unisolated endpoint", ep.ProxyHost)
 	}
 	pType := strings.ToLower(strings.TrimSpace(ep.ProxyType))
 	if pType != "socks5" && pType != "http" {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("proxy provider returned unsupported protocol %q", ep.ProxyType)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("proxy provider returned unsupported protocol %q", ep.ProxyType)
 	}
 	ep.ProxyType = pType
 	ep.ProxyHost = strings.TrimSpace(ep.ProxyHost)
 	if ep.ProxyPort < 1 || ep.ProxyPort > 65535 {
-		return proxyProviderEndpoint{}, false, fmt.Errorf("proxy provider returned invalid port %d", ep.ProxyPort)
+		return proxyProviderEndpoint{}, false, pluginID, fmt.Errorf("proxy provider returned invalid port %d", ep.ProxyPort)
 	}
-	return ep, true, nil
+	return ep, true, pluginID, nil
 }
 
 func isLoopbackProxyHost(host string) bool {
@@ -113,11 +116,14 @@ func (a *App) invokePluginCommandWithSync(mgr *plugin.Manager, pluginID, command
 		return res, nil
 	}
 	switch strings.TrimSpace(commandID) {
-	case "assign_vm", "unassign_vm", "start_core", "stop_core", "reload_core", "configure", "refresh_subscription", "remove_subscription":
+	case "stop_core":
+		a.onExternalProxyProviderStopped(pluginID)
+	case "assign_vm", "unassign_vm", "start_core", "reload_core", "configure", "refresh_subscription", "remove_subscription", "import_subscription":
 		vmArg := ""
 		if args != nil {
 			vmArg, _ = args["vm"].(string)
 		}
+		a.forceResetProxyBridgeEpochs(vmArg, "external proxy provider "+strings.TrimSpace(commandID))
 		a.onProxySettingsChanged(vmArg)
 	}
 	return res, nil

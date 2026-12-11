@@ -237,7 +237,7 @@
     <div class="row" style="margin-bottom:8px;">
       <input id="nodeSearch" style="flex:2; min-width:160px;" placeholder="Filter..." />
       <select id="nodeProto" style="flex:1; min-width:110px;">
-        <option value="">All protocols</option>
+        <option value="" data-i18n="allProtocols">All protocols</option>
         <option value="vless">VLESS</option>
         <option value="vmess">VMess</option>
         <option value="trojan">Trojan</option>
@@ -295,6 +295,15 @@
       savedMsg: '配置已保存',
       importedMsg: '订阅导入成功',
       assignedMsg: '已分配独立端口并刷新运行配置',
+      allProtocols: '全部协议',
+      nodesCountSuffix: ' 个节点',
+      inlineSource: '内联文本',
+      importFileTitle: '导入订阅文件',
+      importedFileDefault: '已导入文件',
+      selectVmFirst: '请先选择或输入虚拟机名称',
+      confirmStopCore: '确定要停止外部代理核心吗？已绑定的虚拟机将失去代理出口。',
+      confirmRemoveSub: '确定删除该订阅并解除引用它的虚拟机绑定吗？',
+      confirmUnassignVm: '确定解除该虚拟机的独立代理端口绑定吗？',
     },
     'en-US': {
       coreTitle: 'External Proxy Core Supervision',
@@ -336,12 +345,32 @@
       savedMsg: 'Configuration saved',
       importedMsg: 'Subscription imported',
       assignedMsg: 'Dedicated port assigned',
+      allProtocols: 'All protocols',
+      nodesCountSuffix: ' nodes',
+      inlineSource: 'inline',
+      importFileTitle: 'Import Subscription',
+      importedFileDefault: 'Imported File',
+      selectVmFirst: 'Select or enter a VM name first',
+      confirmStopCore: 'Stop the external proxy core? Assigned VMs will lose proxy egress.',
+      confirmRemoveSub: 'Remove this subscription and any VM bindings using its nodes?',
+      confirmUnassignVm: 'Unassign the dedicated proxy port from this VM?',
     }
   };
 
   let curLocale = 'en-US';
   let seq = 0;
+  let busyCount = 0;
+  let searchTimer = null;
+  let lastStatus = null;
+  let lastNodes = null;
   const pending = new Map();
+
+  function syncBusy() {
+    const busy = busyCount > 0;
+    document.querySelectorAll('.stack button').forEach((btn) => {
+      btn.disabled = busy;
+    });
+  }
 
   function dict() {
     return curLocale.toLowerCase().startsWith('zh') ? I18N['zh-CN'] : I18N['en-US'];
@@ -365,6 +394,8 @@
       }
     }
     applyTexts();
+    if (lastStatus) renderStatus(lastStatus);
+    if (lastNodes) renderNodes(lastNodes);
   }
 
   function showBanner(msg, kind) {
@@ -417,6 +448,7 @@
   }
 
   function renderStatus(st) {
+    lastStatus = st;
     const d = dict();
     const cfg = st.config || {};
     document.getElementById('corePath').value = cfg.core_path || '';
@@ -458,7 +490,7 @@
       title.textContent = sub.name + ' (' + sub.node_count + ')';
       const info = document.createElement('div');
       info.className = 'item-sub';
-      info.textContent = [sub.format, sub.url || 'inline'].filter(Boolean).join(' · ');
+      info.textContent = [sub.format, sub.url || d.inlineSource].filter(Boolean).join(' · ');
       main.appendChild(title);
       main.appendChild(info);
       const btns = document.createElement('div');
@@ -472,7 +504,10 @@
       const delBtn = document.createElement('button');
       delBtn.className = 'danger';
       delBtn.textContent = d.delSubBtn;
-      delBtn.addEventListener('click', () => runAction(() => invoke('remove_subscription', { id: sub.id }), true));
+      delBtn.addEventListener('click', () => {
+        if (!window.confirm(dict().confirmRemoveSub)) return;
+        runAction(() => invoke('remove_subscription', { id: sub.id }), true);
+      });
       btns.appendChild(delBtn);
       row.appendChild(main);
       row.appendChild(btns);
@@ -509,21 +544,26 @@
       const unBtn = document.createElement('button');
       unBtn.className = 'danger';
       unBtn.textContent = d.unassignBtn;
-      unBtn.addEventListener('click', () => runAction(() => invoke('unassign_vm', { vm: a.vm_name }), true));
+      unBtn.addEventListener('click', () => {
+        if (!window.confirm(dict().confirmUnassignVm)) return;
+        runAction(() => invoke('unassign_vm', { vm: a.vm_name }), true);
+      });
       btns.appendChild(copyBtn);
       btns.appendChild(unBtn);
       row.appendChild(main);
       row.appendChild(btns);
       assignList.appendChild(row);
     }
+    syncBusy();
   }
 
   function renderNodes(res) {
+    lastNodes = res;
     const d = dict();
     const list = document.getElementById('nodeList');
     clearEl(list);
     const nodes = res.nodes || [];
-    document.getElementById('nodesCountHint').textContent = String(res.total || nodes.length) + ' nodes';
+    document.getElementById('nodesCountHint').textContent = String(res.total || nodes.length) + d.nodesCountSuffix;
     if (nodes.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'hint';
@@ -550,7 +590,7 @@
       assignBtn.addEventListener('click', () => {
         const vm = targetVM();
         if (!vm) {
-          showBanner('Select or enter a VM name first', 'err');
+          showBanner(dict().selectVmFirst, 'err');
           return;
         }
         runAction(async () => {
@@ -563,6 +603,7 @@
       row.appendChild(assignBtn);
       list.appendChild(row);
     }
+    syncBusy();
   }
 
   async function refreshNodes() {
@@ -600,13 +641,22 @@
     }
   }
 
-  async function runAction(fn, reload) {
+  async function runAction(fn, reload, lockUI = true) {
+    if (lockUI) {
+      busyCount++;
+      syncBusy();
+    }
     try {
       await fn();
       if (reload) await refreshAll();
     } catch (err) {
       console.warn('[proxy-host] action failed:', err);
       showBanner(err && err.message ? err.message : String(err), 'err');
+    } finally {
+      if (lockUI) {
+        busyCount = Math.max(0, busyCount - 1);
+        syncBusy();
+      }
     }
   }
 
@@ -624,7 +674,10 @@
 
   document.getElementById('startCoreBtn').addEventListener('click', () => runAction(() => invoke('start_core'), true));
   document.getElementById('reloadCoreBtn').addEventListener('click', () => runAction(() => invoke('reload_core'), true));
-  document.getElementById('stopCoreBtn').addEventListener('click', () => runAction(() => invoke('stop_core'), true));
+  document.getElementById('stopCoreBtn').addEventListener('click', () => {
+    if (!window.confirm(dict().confirmStopCore)) return;
+    runAction(() => invoke('stop_core'), true);
+  });
 
   document.getElementById('previewCfgBtn').addEventListener('click', () => runAction(async () => {
     const out = await invoke('preview_config');
@@ -645,17 +698,24 @@
   }, true));
 
   document.getElementById('importFileBtn').addEventListener('click', () => runAction(async () => {
-    const pick = await rpc('file.pick', { title: 'Import Subscription', pattern: '*.yaml;*.yml;*.txt;*.json;*.conf' });
+    const d = dict();
+    const pick = await rpc('file.pick', { title: d.importFileTitle, pattern: '*.yaml;*.yml;*.txt;*.json;*.conf' });
     if (!pick || pick.canceled || !pick.id) return;
     const read = await rpc('file.read', { id: pick.id, encoding: 'utf8' });
-    await invoke('import_subscription', { name: pick.name || 'Imported File', content: read.data });
-    showBanner(dict().importedMsg, 'ok');
+    await invoke('import_subscription', { name: pick.name || d.importedFileDefault, content: read.data });
+    showBanner(d.importedMsg, 'ok');
   }, true));
 
-  document.getElementById('refreshNodesBtn').addEventListener('click', () => runAction(refreshNodes, false));
-  document.getElementById('hideHighRisk').addEventListener('change', () => runAction(refreshNodes, false));
-  document.getElementById('nodeProto').addEventListener('change', () => runAction(refreshNodes, false));
-  document.getElementById('nodeSearch').addEventListener('input', () => runAction(refreshNodes, false));
+  document.getElementById('refreshNodesBtn').addEventListener('click', () => runAction(refreshNodes, false, false));
+  document.getElementById('hideHighRisk').addEventListener('change', () => runAction(refreshNodes, false, false));
+  document.getElementById('nodeProto').addEventListener('change', () => runAction(refreshNodes, false, false));
+  document.getElementById('nodeSearch').addEventListener('input', () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchTimer = null;
+      runAction(refreshNodes, false, false);
+    }, 180);
+  });
 
   applyTexts();
   runAction(async () => {

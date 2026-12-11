@@ -51,8 +51,8 @@ type ProvisionFile struct {
 // offline macOS provisioning (REIMSPROV) can pre-stage Guest Tools for
 // automatic startup on first login once NAT is enabled.
 func ToolsProvisionFiles(cfg VMConfig) []ProvisionFile {
-	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\n",
-		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName)))
+	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\nREIMS_EXPECTED_UUID=%s\n",
+		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName), shellSingleQuote(cfg.ExpectedUUID)))
 	agentBytes := GuestAgentScript()
 	dropResolveJS := []byte(strings.ReplaceAll(guestDropResolveJS, "\r\n", "\n"))
 	files := []ProvisionFile{
@@ -83,8 +83,8 @@ type ToolsDiskFile struct {
 // image: per-VM Bearer token config, POSIX guest agent, and install/pmset/DNS/
 // timezone scripts.
 func ToolsDiskFiles(cfg VMConfig) []ToolsDiskFile {
-	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\n",
-		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName)))
+	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL='http://10.0.2.2:%d'\nREIMS_HOST_PORT='%d'\nREIMS_TOKEN=%s\nREIMS_VM=%s\nREIMS_EXPECTED_UUID=%s\n",
+		cfg.Port, cfg.Port, shellSingleQuote(cfg.Token), shellSingleQuote(cfg.VMName), shellSingleQuote(cfg.ExpectedUUID)))
 	agentBytes := GuestAgentScript()
 	dropResolveJS := strings.ReplaceAll(guestDropResolveJS, "\r\n", "\n")
 	installBytes := GuestInstallScript()

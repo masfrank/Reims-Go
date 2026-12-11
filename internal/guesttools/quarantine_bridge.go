@@ -1,6 +1,8 @@
 package guesttools
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -27,25 +29,76 @@ func (s *Server) shouldScrubTransfer(vmKey string) bool {
 	return st != nil && st.policy.ProxyIsolated && st.policy.ScrubTransferMetadata
 }
 
+func (s *Server) scrubTextForVM(vmKey, text string) string {
+	if text == "" || !s.shouldScrubTransfer(vmKey) {
+		return text
+	}
+	cleaned, _ := mediascrub.ScrubText(text)
+	return cleaned
+}
+
 func (s *Server) scrubClipboardPayload(vmKey string, payload ClipPayload) (ClipPayload, bool) {
 	if !s.shouldScrubTransfer(vmKey) {
 		return payload, false
 	}
+	sum := sha256.Sum256(payload.Data)
+	rawHash := hex.EncodeToString(sum[:])
+
+	s.mu.RLock()
+	if st := s.envGuard.stateFor(vmKey, false); st != nil && st.lastScrubKind == payload.Kind && st.lastScrubHash == rawHash {
+		cached := st.lastScrubPayload
+		cached.Data = append([]byte(nil), cached.Data...)
+		changed := st.lastScrubChanged
+		s.mu.RUnlock()
+		return cached, changed
+	}
+	s.mu.RUnlock()
+
+	var result ClipPayload
+	var changed bool
 	switch payload.Kind {
 	case ClipPNG:
-		cleaned, changed, err := mediascrub.ScrubPNG(payload.Data)
-		if err == nil && changed {
+		cleaned, c, err := mediascrub.ScrubPNG(payload.Data)
+		if err == nil && c {
 			payload.Data = cleaned
-			return payload, true
+			changed = true
 		}
+		result = payload
 	case ClipText:
-		cleaned, changed := mediascrub.ScrubText(string(payload.Data))
-		if changed {
+		cleaned, c := mediascrub.ScrubText(string(payload.Data))
+		if c {
 			payload.Data = []byte(cleaned)
-			return payload, true
+			changed = true
 		}
+		result = payload
+	default:
+		return payload, false
 	}
-	return payload, false
+
+	s.mu.Lock()
+	if st := s.envGuard.stateFor(vmKey, true); st != nil {
+		st.lastScrubKind = payload.Kind
+		st.lastScrubHash = rawHash
+		st.lastScrubChanged = changed
+		cp := result
+		cp.Data = append([]byte(nil), cp.Data...)
+		st.lastScrubPayload = cp
+	}
+	s.mu.Unlock()
+	return result, changed
+}
+
+// ClearQuarantineWaiter removes an expired jobWaiter channel to prevent leaks on timeout.
+func (s *Server) ClearQuarantineWaiter(vmKey, jobID string) {
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.envGuard.stateFor(vmKey, false); st != nil && st.jobWaiters != nil {
+		delete(st.jobWaiters, jobID)
+	}
 }
 
 // SetQuarantineResultHandler registers an optional callback invoked when a guest posts /v1/quarantine-result.

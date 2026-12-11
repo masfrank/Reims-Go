@@ -104,9 +104,14 @@ type App struct {
 	packetBridgesStopped bool
 	proxyMu              sync.Mutex
 	proxyBridges         map[string]*proxybridge.Bridge
+	proxyProviderVMs     map[string]string
 	proxyBridgesStopped  bool
 	proxyVMOpLocks       map[string]*sync.Mutex
 	egressMu             sync.Mutex
+	egressOpMu           sync.Mutex
+	egressOpLocks        map[string]*sync.Mutex
+	quarantineOpMu       sync.Mutex
+	quarantineOpLocks    map[string]*sync.Mutex
 	egressMonitors       map[string]context.CancelFunc
 	egressReports        map[string]*egressguard.StatusReport
 	egressVMDirs         map[string]string
@@ -349,7 +354,6 @@ func (a *App) beforeClose(ctx context.Context) bool {
 func (a *App) shutdown(ctx context.Context) {
 	a.closePacketBridges()
 	a.closeProxyBridges()
-	a.stopAllProxyEgressMonitors()
 	if a.stopPoll != nil {
 		a.stopPoll()
 	}

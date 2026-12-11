@@ -307,11 +307,28 @@ func parseClashYAML(raw string) ([]ProxyNode, error) {
 	return nodes, nil
 }
 
+func scalarToString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case float64:
+		return strings.TrimSpace(strconv.FormatFloat(x, 'f', -1, 64))
+	case json.Number:
+		return strings.TrimSpace(x.String())
+	default:
+		return ""
+	}
+}
+
 func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 	str := func(keys ...string) string {
 		for _, k := range keys {
-			if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
+			if s := scalarToString(m[k]); s != "" {
+				return s
 			}
 		}
 		return ""
@@ -353,6 +370,9 @@ func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 		}
 		if realMap, ok := subTLS["reality"].(map[string]any); ok {
 			m["reality-opts"] = realMap
+		}
+		if alpn := readStringSlice(subTLS["alpn"]); len(alpn) > 0 {
+			m["alpn"] = alpn
 		}
 		if utlsMap, ok := subTLS["utls"].(map[string]any); ok {
 			if fp, ok := utlsMap["fingerprint"].(string); ok {
@@ -398,8 +418,13 @@ func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 			node.GRPCServiceName = svc
 		}
 		if hdr, ok := trMap["headers"].(map[string]any); ok {
-			if h, ok := hdr["Host"].(string); ok {
-				node.WSHost = h
+			for hk, hv := range hdr {
+				if strings.EqualFold(hk, "host") {
+					if h := scalarToString(hv); h != "" {
+						node.WSHost = h
+						break
+					}
+				}
 			}
 		}
 	}
@@ -411,8 +436,13 @@ func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 			node.WSHost = h
 		}
 		if hdr, ok := wsOpts["headers"].(map[string]any); ok {
-			if h, ok := hdr["Host"].(string); ok {
-				node.WSHost = h
+			for hk, hv := range hdr {
+				if strings.EqualFold(hk, "host") {
+					if h := scalarToString(hv); h != "" {
+						node.WSHost = h
+						break
+					}
+				}
 			}
 		}
 	}
@@ -422,14 +452,14 @@ func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 		}
 	}
 	if rOpts, ok := m["reality-opts"].(map[string]any); ok {
-		if pk, ok := rOpts["public-key"].(string); ok {
+		if pk := scalarToString(rOpts["public-key"]); pk != "" {
 			node.RealityPublicKey = pk
-		} else if pk, ok := rOpts["public_key"].(string); ok {
+		} else if pk := scalarToString(rOpts["public_key"]); pk != "" {
 			node.RealityPublicKey = pk
 		}
-		if sid, ok := rOpts["short-id"].(string); ok {
+		if sid := scalarToString(rOpts["short-id"]); sid != "" {
 			node.RealityShortID = sid
-		} else if sid, ok := rOpts["short_id"].(string); ok {
+		} else if sid := scalarToString(rOpts["short_id"]); sid != "" {
 			node.RealityShortID = sid
 		}
 		node.TLS = true
@@ -438,7 +468,7 @@ func mapToProxyNode(m map[string]any, singBox bool) (ProxyNode, bool) {
 		if t, ok := obfsMap["type"].(string); ok {
 			node.Obfs = t
 		}
-		if p, ok := obfsMap["password"].(string); ok {
+		if p := scalarToString(obfsMap["password"]); p != "" {
 			node.ObfsPassword = p
 		}
 	}
@@ -601,8 +631,10 @@ func parseYAMLScalar(raw string) any {
 	if s == "false" {
 		return false
 	}
-	if n, err := strconv.Atoi(s); err == nil {
-		return n
+	if len(s) == 1 || !strings.HasPrefix(s, "0") {
+		if n, err := strconv.Atoi(s); err == nil {
+			return n
+		}
 	}
 	return s
 }

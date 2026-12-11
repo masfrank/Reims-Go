@@ -427,6 +427,7 @@
   "guestEnvCheckFontsInput": "User-installed CJK fonts & Chinese IME",
   "guestEnvCheckTools": "CLI tool path/version conflicts",
   "guestEnvCheckEnvVars": "Proxy / region env var pollution",
+  "guestEnvCheckHostname": "Guest hostname fingerprint",
   "guestEnvToastAuditDone": "Guest environment audit completed",
   "guestEnvToastSynced": "Exit alignment synced and re-audited",
   "shieldToolkitTitle": "De-correlation & Isolation Toolkit",

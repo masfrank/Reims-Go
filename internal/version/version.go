@@ -418,7 +418,7 @@ func (s Source) CheckUpdate(ctx context.Context, current, channel string) (Updat
 	// the raw .exe asset when no verified .zip is published.
 	for _, a := range best.rel.Assets {
 		lower := strings.ToLower(a.Name)
-		if strings.Contains(lower, "-cli-") {
+		if !strings.HasPrefix(lower, "reims-go-") || strings.Contains(lower, "-cli-") {
 			continue
 		}
 		if strings.HasSuffix(lower, ".zip") {
@@ -434,7 +434,7 @@ func (s Source) CheckUpdate(ctx context.Context, current, channel string) (Updat
 	if info.DownloadURL == "" {
 		for _, a := range best.rel.Assets {
 			lower := strings.ToLower(a.Name)
-			if strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-") {
+			if strings.HasPrefix(lower, "reims-go-") && strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-") {
 				info.AssetName = a.Name
 				info.AssetSize = a.Size
 				info.DownloadURL = a.URL

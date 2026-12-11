@@ -46,10 +46,14 @@ var chineseIMEMarkers = []string{
 // SanitizeTelemetry scrubs untrusted guest strings and computes bounded clock skew.
 func SanitizeTelemetry(in GuestTelemetry, now time.Time) GuestTelemetry {
 	out := GuestTelemetry{
-		ReportedAt:   in.ReportedAt,
-		AgentVersion: in.AgentVersion,
-		GuestUnixSec: in.GuestUnixSec,
-		AutoTimezone: in.AutoTimezone,
+		ReportedAt:    in.ReportedAt,
+		AgentVersion:  in.AgentVersion,
+		AuditSeq:      in.AuditSeq,
+		GuestUnixSec:  in.GuestUnixSec,
+		AutoTimezone:  in.AutoTimezone,
+		ComputerName:  cleanSafeToken(in.ComputerName, 64),
+		LocalHostName: cleanSafeToken(in.LocalHostName, 64),
+		HostName:      cleanSafeToken(in.HostName, 64),
 	}
 	if out.ReportedAt <= 0 {
 		out.ReportedAt = now.UnixMilli()
@@ -176,6 +180,7 @@ func EvaluateAudit(in AuditInput) EnvAuditReport {
 		evalFontsInputCheck(in, targetPtr),
 		evalToolConflictsCheck(in),
 		evalEnvVarsCheck(in),
+		evalHostnameCheck(in, targetPtr),
 	)
 
 	overall := VerdictPass
@@ -249,14 +254,82 @@ func evalTimezoneCheck(in AuditInput, target *RegionProfile) (AuditCheck, bool) 
 		return AuditCheck{ID: "env_timezone", Verdict: VerdictUnknown, Code: "guest_timezone_unknown", Detail: target.Timezone}, false
 	}
 	if guestTZ != target.Timezone {
+		code := "timezone_drift"
+		if in.AutoAlignTimezone && in.GuestConnected && !in.TimezoneHelperReady {
+			code = "timezone_helper_missing"
+		}
 		return AuditCheck{
 			ID:      "env_timezone",
 			Verdict: VerdictFail,
-			Code:    "timezone_drift",
+			Code:    code,
 			Detail:  fmt.Sprintf("%s != %s", guestTZ, target.Timezone),
 		}, true
 	}
 	return AuditCheck{ID: "env_timezone", Verdict: VerdictPass, Detail: guestTZ}, false
+}
+
+func isRestrictedLocaleLeak(loc, targetCC string) bool {
+	lower := strings.ToLower(strings.TrimSpace(loc))
+	if lower == "" {
+		return false
+	}
+	if strings.Contains(lower, "@rg=cn") && targetCC != "CN" {
+		return true
+	}
+	if strings.Contains(lower, "@rg=hk") && targetCC != "HK" {
+		return true
+	}
+	if strings.Contains(lower, "@rg=mo") && targetCC != "MO" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh_cn") || strings.HasSuffix(lower, "_cn")) && targetCC != "CN" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh_hk") || strings.HasSuffix(lower, "_hk")) && targetCC != "HK" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh_mo") || strings.HasSuffix(lower, "_mo")) && targetCC != "MO" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh_tw") || strings.HasSuffix(lower, "_tw")) && targetCC != "TW" {
+		return true
+	}
+	return false
+}
+
+func isRestrictedLanguageLeak(tag, targetCC string) bool {
+	lower := strings.ToLower(strings.TrimSpace(tag))
+	if lower == "" {
+		return false
+	}
+	if (strings.HasPrefix(lower, "zh-hans") || strings.HasPrefix(lower, "zh-cn") || strings.HasSuffix(lower, "-cn")) && targetCC != "CN" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh-hk") || strings.HasSuffix(lower, "-hk")) && targetCC != "HK" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh-mo") || strings.HasSuffix(lower, "-mo")) && targetCC != "MO" {
+		return true
+	}
+	if (strings.HasPrefix(lower, "zh-hant") || strings.HasPrefix(lower, "zh-tw") || strings.HasSuffix(lower, "-tw")) && targetCC != "TW" {
+		return true
+	}
+	return false
+}
+
+func languageListMatches(actual, target []string) bool {
+	if len(target) == 0 {
+		return true
+	}
+	if len(actual) < len(target) {
+		return false
+	}
+	for i := range target {
+		if !strings.EqualFold(strings.TrimSpace(actual[i]), strings.TrimSpace(target[i])) {
+			return false
+		}
+	}
+	return len(actual) == len(target)
 }
 
 func evalLocaleCheck(in AuditInput, target *RegionProfile, localeMode string) (AuditCheck, bool) {
@@ -267,17 +340,16 @@ func evalLocaleCheck(in AuditInput, target *RegionProfile, localeMode string) (A
 	if target != nil {
 		targetCC = target.Country
 	}
-	hasCNLocale := strings.EqualFold(in.Telemetry.Locale, "zh_CN")
-	if !hasCNLocale {
+	leak := isRestrictedLocaleLeak(in.Telemetry.Locale, targetCC)
+	if !leak {
 		for _, lang := range in.Telemetry.Languages {
-			lower := strings.ToLower(lang)
-			if strings.HasPrefix(lower, "zh-hans") || strings.HasPrefix(lower, "zh-cn") {
-				hasCNLocale = true
+			if isRestrictedLanguageLeak(lang, targetCC) {
+				leak = true
 				break
 			}
 		}
 	}
-	if hasCNLocale && targetCC != "CN" {
+	if leak {
 		return AuditCheck{ID: "env_locale_language", Verdict: VerdictFail, Code: "cn_locale_leak", Detail: in.Telemetry.Locale}, true
 	}
 	if in.Telemetry.LocaleError != "" {
@@ -286,7 +358,7 @@ func evalLocaleCheck(in AuditInput, target *RegionProfile, localeMode string) (A
 	if localeMode == LocaleModeOff || target == nil || target.Locale == "" {
 		return AuditCheck{ID: "env_locale_language", Verdict: VerdictPass, Detail: in.Telemetry.Locale}, false
 	}
-	if in.Telemetry.Locale != target.Locale || (len(target.Languages) > 0 && len(in.Telemetry.Languages) > 0 && !strings.EqualFold(in.Telemetry.Languages[0], target.Languages[0])) {
+	if in.Telemetry.Locale != target.Locale || !languageListMatches(in.Telemetry.Languages, target.Languages) {
 		return AuditCheck{
 			ID:      "env_locale_language",
 			Verdict: VerdictWarn,
@@ -388,6 +460,52 @@ func evalEnvVarsCheck(in AuditInput) AuditCheck {
 		Code:    "env_override_present",
 		Detail:  strings.Join(in.Telemetry.EnvLeaks, ","),
 	}
+}
+
+var suspiciousHostnameMarkers = []string{
+	"qemu", "reims", "desktop-", "win-", "windows", "virtual", "vmware", "parallels", "kvm", "bochs", "vagrant", "localhost",
+}
+
+func evalHostnameCheck(in AuditInput, target *RegionProfile) AuditCheck {
+	if in.Telemetry == nil {
+		return AuditCheck{ID: "env_hostname", Verdict: VerdictUnknown, Code: "guest_telemetry_unavailable"}
+	}
+	names := []string{in.Telemetry.LocalHostName, in.Telemetry.HostName, in.Telemetry.ComputerName}
+	reported := false
+	for _, n := range names {
+		if strings.TrimSpace(n) != "" {
+			reported = true
+			break
+		}
+	}
+	if !reported {
+		return AuditCheck{ID: "env_hostname", Verdict: VerdictPass, Detail: "not_reported"}
+	}
+	targetCC := ""
+	if target != nil {
+		targetCC = target.Country
+	}
+	allowNonASCII := targetCC == "CN" || targetCC == "TW" || targetCC == "HK" || targetCC == "MO" || targetCC == "JP" || targetCC == "KR"
+	for _, n := range names {
+		trimmed := strings.TrimSpace(n)
+		if trimmed == "" {
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		for _, m := range suspiciousHostnameMarkers {
+			if strings.Contains(lower, m) {
+				return AuditCheck{ID: "env_hostname", Verdict: VerdictWarn, Code: "suspicious_hostname", Detail: trimmed}
+			}
+		}
+		if !allowNonASCII {
+			for _, r := range trimmed {
+				if r > 0x7f {
+					return AuditCheck{ID: "env_hostname", Verdict: VerdictWarn, Code: "non_ascii_hostname", Detail: trimmed}
+				}
+			}
+		}
+	}
+	return AuditCheck{ID: "env_hostname", Verdict: VerdictPass, Detail: in.Telemetry.LocalHostName}
 }
 
 func maxInt(a, b int) int {

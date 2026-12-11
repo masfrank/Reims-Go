@@ -261,6 +261,9 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 	if err := d.prepareGuestLang(ctx, cfg, active, cur.Directory); err != nil {
 		return in, false, err
 	}
+	if err := d.prepareSavedSMBIOS(ctx, cfg, active, cur.Directory); err != nil {
+		return in, false, err
+	}
 	if reims.HasGuestToolsArgs(cur.ExtraArgs) && d.opts.PrepareGuestToolsImage != nil {
 		if err := d.opts.PrepareGuestToolsImage(name, cur.Directory); err != nil {
 			return in, false, fmt.Errorf("build Guest Tools disk image: %w", err)
@@ -271,7 +274,11 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 		return in, false, err
 	}
 	AppendNestedVirtIntent(&in, cfg.Locale, cur.Directory, userExtraArgs, rep)
-	d.prepareHostMemorySMBIOS(cfg, rep, userExtraArgs, func() bool {
+	memRep := rep
+	if cur.NetworkMode == "proxy" {
+		memRep.MemorySpec = &host.HostMemorySpec{SpeedMHz: 2666, MemoryType: 26}
+	}
+	d.prepareHostMemorySMBIOS(cfg, memRep, userExtraArgs, func() bool {
 		return reims.ProbeQEMUSupportsSMBIOSMemoryType(active.QemuPath(), c.Env)
 	}, &in)
 	return in, consumeProvisionStaged, nil
@@ -347,6 +354,14 @@ func (d *ReimsMacOSDriver) prepareGuestLang(ctx context.Context, cfg config.Conf
 	env := rt.BuildChildEnv(&cfg, active)
 	if _, err := opencore.PatchImagePrevLang(ctx, ocPath, saved, active.QemuImgPath(), env); err != nil {
 		return fmt.Errorf("apply macOS language %s to OpenCore: %w", saved, err)
+	}
+	return nil
+}
+
+func (d *ReimsMacOSDriver) prepareSavedSMBIOS(ctx context.Context, cfg config.Config, active rt.Installed, vmDir string) error {
+	env := rt.BuildChildEnv(&cfg, active)
+	if _, err := opencore.ReplaySavedSMBIOS(ctx, vmDir, active.QemuImgPath(), env); err != nil {
+		return fmt.Errorf("replay saved SMBIOS to OpenCore: %w", err)
 	}
 	return nil
 }

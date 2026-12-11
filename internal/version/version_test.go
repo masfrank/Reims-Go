@@ -194,3 +194,40 @@ func TestCheckUpdateChannels(t *testing.T) {
 		t.Fatal("KeepsPreviousInstall must be false for stable and true for alpha/dev")
 	}
 }
+
+func TestCheckUpdateIgnoresPluginZipAssets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{
+				"tag_name":"v0.2.3",
+				"draft":false,
+				"prerelease":false,
+				"published_at":"2026-12-01T00:00:00Z",
+				"html_url":"https://github.com/Nwflower/Reims-Go/releases/tag/v0.2.3",
+				"assets":[
+					{"name":"reims.proxy.host-1.0.0-windows-amd64.zip","size":4000000,"browser_download_url":"https://example.test/plugin.zip","digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+					{"name":"reims-go-v0.2.3-windows-amd64.zip","size":6000000,"browser_download_url":"https://example.test/gui.zip","digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+					{"name":"reims-go-v0.2.3-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/gui.exe","digest":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+				]
+			}
+		]`))
+	}))
+	defer srv.Close()
+
+	src := Source{APIBase: srv.URL, Repo: "Nwflower/Reims-Go", Client: srv.Client()}
+	info, err := src.CheckUpdate(context.Background(), "v0.2.2", ChannelStable)
+	if err != nil {
+		t.Fatalf("CheckUpdate: %v", err)
+	}
+	if !info.HasUpdate {
+		t.Fatalf("expected HasUpdate=true, got %+v", info)
+	}
+	if info.AssetName != "reims-go-v0.2.3-windows-amd64.zip" || info.DownloadURL != "https://example.test/gui.zip" {
+		t.Fatalf("expected app zip asset, got %+v", info)
+	}
+	wantSum := "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	if info.AssetSHA256 != wantSum {
+		t.Fatalf("AssetSHA256 = %q, want %q", info.AssetSHA256, wantSum)
+	}
+}

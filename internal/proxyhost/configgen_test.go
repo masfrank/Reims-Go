@@ -135,13 +135,50 @@ func TestGenerateCoreConfigMihomoSingBoxAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(rawS, &doc); err != nil {
 		t.Fatalf("invalid sing-box JSON: %v", err)
 	}
-	if len(doc.Inbounds) != 2 || len(doc.Outbounds) != 3 || len(doc.Route.Rules) != 2 || doc.Route.Final != "block" {
-		t.Fatalf("unexpected sing-box structure: %+v", doc)
+	if len(doc.Inbounds) != 2 || len(doc.Outbounds) != 2 || len(doc.Route.Rules) != 3 || doc.Route.Final != "" {
+		t.Fatalf("unexpected sing-box 1.11+ structure: %+v", doc)
+	}
+	if doc.Route.Rules[0]["action"] != "route" || doc.Route.Rules[2]["action"] != "reject" {
+		t.Fatalf("expected sing-box route/reject actions, got %+v", doc.Route.Rules)
+	}
+	vlessTLS, _ := doc.Outbounds[0]["tls"].(map[string]any)
+	utlsMap, _ := vlessTLS["utls"].(map[string]any)
+	if utlsMap["enabled"] != true || utlsMap["fingerprint"] != "chrome" {
+		t.Fatalf("expected Reality outbound to default uTLS fingerprint to chrome, got %+v", vlessTLS)
+	}
+	if _, hasTLS := doc.Outbounds[1]["tls"]; hasTLS {
+		t.Fatalf("expected shadowsocks outbound to omit tls block, got %+v", doc.Outbounds[1])
 	}
 	if DetectCoreType("C:\\tools\\sing-box.exe", CoreAuto) != CoreSingBox {
 		t.Fatal("DetectCoreType failed to detect sing-box")
 	}
 	if DetectCoreType("C:\\tools\\mihomo.exe", CoreAuto) != CoreMihomo {
 		t.Fatal("DetectCoreType failed to detect mihomo")
+	}
+
+	if !strings.Contains(txtM, `client-fingerprint: "chrome"`) {
+		t.Fatalf("expected Mihomo Reality outbound with empty Fingerprint to default client-fingerprint to chrome:\n%s", txtM)
+	}
+	nodesForceTLS := map[string]ProxyNode{
+		"ss-tls":    {ID: "ss-tls", Name: "SS", Protocol: "ss", Server: "s.example.com", Port: 443, Method: "aes-256-gcm", Password: "p", TLS: true},
+		"socks-tls": {ID: "socks-tls", Name: "Socks", Protocol: "socks5", Server: "k.example.com", Port: 1080, TLS: true},
+	}
+	_, rawBadTLS, err := GenerateCoreConfig(CoreSingBox, []VMAssignment{
+		{VMName: "A", LocalPort: 18001, NodeID: "ss-tls"},
+		{VMName: "B", LocalPort: 18002, NodeID: "socks-tls"},
+	}, nodesForceTLS, false)
+	if err != nil {
+		t.Fatalf("GenerateCoreConfig(sing-box ss/socks): %v", err)
+	}
+	var doc2 struct {
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if err := json.Unmarshal(rawBadTLS, &doc2); err != nil {
+		t.Fatal(err)
+	}
+	for _, ob := range doc2.Outbounds {
+		if _, has := ob["tls"]; has {
+			t.Fatalf("ss/socks5 sing-box outbound must omit tls object: %+v", ob)
+		}
 	}
 }

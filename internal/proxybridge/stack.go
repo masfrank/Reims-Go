@@ -17,6 +17,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/packetbridge"
+	"github.com/miekg/dns"
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -27,7 +28,6 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
-	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
@@ -126,7 +126,7 @@ func Open(cfg BridgeConfig) (*Bridge, error) {
 func parseGuestMAC(raw string) (net.HardwareAddr, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return net.HardwareAddr{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}, nil
+		return net.HardwareAddr{0x06, 0x8a, 0x4c, 0x21, 0x68, 0x64}, nil
 	}
 	hw, err := net.ParseMAC(s)
 	if err != nil || len(hw) != 6 {
@@ -138,8 +138,10 @@ func parseGuestMAC(raw string) (net.HardwareAddr, error) {
 func (b *Bridge) initStack() error {
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, arp.NewProtocol},
-		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
+		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
 	})
+	ccOpt := tcpip.CongestionControlOption("cubic")
+	_ = s.SetTransportProtocolOption(tcp.ProtocolNumber, &ccOpt)
 	chEP := channel.New(dataQueueDepth, uint32(DefaultMTU+header.EthernetMinimumSize), tcpip.LinkAddress(b.gwMAC))
 	ethEP := ethernet.New(chEP)
 	if err := s.CreateNIC(nicID, ethEP); err != nil {
@@ -151,7 +153,11 @@ func (b *Bridge) initStack() error {
 	if err := s.SetSpoofing(nicID, true); err != nil {
 		return fmt.Errorf("enable address spoofing: %v", err)
 	}
-	for _, addr := range []netip.Addr{GatewayIP, DNSIP} {
+	addrs := []netip.Addr{GatewayIP}
+	if DNSIP != GatewayIP {
+		addrs = append(addrs, DNSIP)
+	}
+	for _, addr := range addrs {
 		pa := tcpip.ProtocolAddress{
 			Protocol: ipv4.ProtocolNumber,
 			AddressWithPrefix: tcpip.AddressWithPrefix{
@@ -316,8 +322,11 @@ func (b *Bridge) servePeer(conn net.Conn) {
 	}()
 
 	go func() {
-		<-b.closeCh
-		_ = conn.Close()
+		select {
+		case <-b.closeCh:
+			_ = conn.Close()
+		case <-connClosed:
+		}
 	}()
 
 	var hdr [4]byte
@@ -341,16 +350,14 @@ func (b *Bridge) servePeer(conn net.Conn) {
 }
 
 func (b *Bridge) writePeerLoop(conn net.Conn, connClosed <-chan struct{}) {
-	var lenBuf [4]byte
+	pktBuf := make([]byte, 4+maxFrameBytes)
 	send := func(frame []byte) bool {
 		if len(frame) == 0 || len(frame) > maxFrameBytes {
 			return true
 		}
-		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(frame)))
-		if _, err := conn.Write(lenBuf[:]); err != nil {
-			return false
-		}
-		_, err := conn.Write(frame)
+		binary.BigEndian.PutUint32(pktBuf[:4], uint32(len(frame)))
+		copy(pktBuf[4:], frame)
+		_, err := conn.Write(pktBuf[:4+len(frame)])
 		return err == nil
 	}
 	for {
@@ -470,28 +477,42 @@ func (b *Bridge) handleIPv4Frame(eth header.Ethernet, frame []byte) {
 }
 
 func (b *Bridge) handleUDPFrame(eth header.Ethernet, ip header.IPv4, frame []byte) {
+	if ip.FragmentOffset() != 0 || (ip.Flags()&header.IPv4FlagMoreFragments) != 0 {
+		b.droppedUDP.Add(1)
+		return
+	}
 	hlen := int(ip.HeaderLength())
 	if len(frame) < header.EthernetMinimumSize+hlen+header.UDPMinimumSize {
 		return
 	}
 	udpHdr := header.UDP(frame[header.EthernetMinimumSize+hlen:])
 	dstPort := udpHdr.DestinationPort()
-	if dstPort == 67 {
+	dstIP := netip.AddrFrom4(ip.DestinationAddress().As4())
+	if dstPort == 67 && (dstIP == GatewayIP || dstIP == BroadcastIP || dstIP == netip.MustParseAddr("255.255.255.255")) {
 		if reply := handleDHCPFrame(frame, b.gwMAC); reply != nil {
 			b.enqueueFrame(true, reply)
 		}
 		return
 	}
-	dstIP := netip.AddrFrom4(ip.DestinationAddress().As4())
 	if dstPort == 53 && (dstIP == DNSIP || dstIP == GatewayIP) {
 		srcIP := ip.SourceAddress().As4()
 		srcMAC := append([]byte(nil), eth.SourceAddress()...)
 		srcPort := udpHdr.SourcePort()
 		query := append([]byte(nil), udpHdr.Payload()...)
+		if b.gateBlocked.Load() {
+			b.droppedGate.Add(1)
+			b.replyBlockedUDPDNS(srcMAC, dstIP, srcIP, srcPort, query)
+			return
+		}
 		b.mu.RLock()
+		closed := b.closed
 		epochCtx := b.epochCtx
-		b.mu.RUnlock()
+		if closed || epochCtx == nil || epochCtx.Err() != nil {
+			b.mu.RUnlock()
+			return
+		}
 		b.wg.Add(1)
+		b.mu.RUnlock()
 		go func() {
 			defer b.wg.Done()
 			replyWire := b.resolver.HandlePacket(epochCtx, query, maxUDPDNSBytes)
@@ -505,6 +526,16 @@ func (b *Bridge) handleUDPFrame(eth header.Ethernet, ip header.IPv4, frame []byt
 	}
 	// Hard Kill Switch: drop QUIC, WebRTC, STUN, mDNS, and all direct UDP traffic.
 	b.droppedUDP.Add(1)
+}
+
+func (b *Bridge) replyBlockedUDPDNS(srcMAC []byte, dstIP netip.Addr, srcIP [4]byte, srcPort uint16, query []byte) {
+	var req dns.Msg
+	if req.Unpack(query) != nil {
+		return
+	}
+	if replyWire := packDNSFailure(&req, dns.RcodeRefused, maxUDPDNSBytes); len(replyWire) > 0 {
+		b.enqueueFrame(true, buildUDPv4EthernetFrame(b.gwMAC, srcMAC, dstIP.As4(), srcIP, 53, srcPort, replyWire))
+	}
 }
 
 func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
@@ -528,38 +559,41 @@ func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
 	cfg := b.cfg.Runtime
 	epochCtx := b.epochCtx
 	dialer := b.dialer
-	b.mu.RUnlock()
 	if closed || epochCtx == nil || epochCtx.Err() != nil {
+		b.mu.RUnlock()
 		r.Complete(true)
 		return
 	}
-
 	var targetHost string
 	if IsFakeIP(dstIP) {
 		domain, ok := b.resolver.LookupFakeIP(dstIP)
-		if !ok {
+		if !ok || (!cfg.AllowLAN && isRebindPrivateDomain(domain)) {
+			b.mu.RUnlock()
 			r.Complete(true)
 			return
 		}
 		targetHost = domain
 	} else {
-		if dstIP == GatewayIP || dstIP == DNSIP || (!cfg.AllowLAN && IsBlockedLANIP(dstIP)) {
+		if dstIP == GatewayIP || dstIP == DNSIP || IsAlwaysBlockedIP(dstIP) || (!cfg.AllowLAN && IsBlockedLANIP(dstIP)) {
+			b.mu.RUnlock()
 			r.Complete(true)
 			return
 		}
 		targetHost = dstIP.String()
 	}
+	b.wg.Add(1)
+	b.mu.RUnlock()
 
 	var wq waiter.Queue
 	ep, terr := r.CreateEndpoint(&wq)
 	if terr != nil {
+		b.wg.Done()
 		r.Complete(true)
 		return
 	}
 	r.Complete(false)
 	guestConn := gonet.NewTCPConn(&wq, ep)
 
-	b.wg.Add(1)
 	go func() {
 		defer b.wg.Done()
 		dialCtx, cancelDial := context.WithTimeout(epochCtx, 15*time.Second)
@@ -599,29 +633,37 @@ func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
 }
 
 func (b *Bridge) serveLocalTCPDNS(r *tcp.ForwarderRequest) {
-	b.mu.RLock()
-	closed := b.closed
-	epochCtx := b.epochCtx
-	b.mu.RUnlock()
-	if closed || epochCtx == nil || epochCtx.Err() != nil {
+	if b.gateBlocked.Load() {
+		b.droppedGate.Add(1)
 		r.Complete(true)
 		return
 	}
+	b.mu.RLock()
+	closed := b.closed
+	epochCtx := b.epochCtx
+	if closed || epochCtx == nil || epochCtx.Err() != nil {
+		b.mu.RUnlock()
+		r.Complete(true)
+		return
+	}
+	b.wg.Add(1)
+	b.mu.RUnlock()
 	var wq waiter.Queue
 	ep, terr := r.CreateEndpoint(&wq)
 	if terr != nil {
+		b.wg.Done()
 		r.Complete(true)
 		return
 	}
 	r.Complete(false)
 	conn := gonet.NewTCPConn(&wq, ep)
-	b.wg.Add(1)
 	go func() {
 		defer b.wg.Done()
 		defer conn.Close()
 		stopEpoch := context.AfterFunc(epochCtx, func() { _ = conn.Close() })
 		defer stopEpoch()
 		for {
+			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 			var lenBuf [2]byte
 			if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
 				return
@@ -632,6 +674,10 @@ func (b *Bridge) serveLocalTCPDNS(r *tcp.ForwarderRequest) {
 			}
 			query := make([]byte, n)
 			if _, err := io.ReadFull(conn, query); err != nil {
+				return
+			}
+			if b.gateBlocked.Load() {
+				b.droppedGate.Add(1)
 				return
 			}
 			reply := b.resolver.HandlePacket(epochCtx, query, 65535)

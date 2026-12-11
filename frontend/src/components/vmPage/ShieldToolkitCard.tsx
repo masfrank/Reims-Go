@@ -11,6 +11,7 @@ import { api, events } from '../../wails'
 interface Props {
   locale: Locale
   vmName: string
+  running?: boolean
   disabled?: boolean
   onCopy: (text: string) => void
   onToast: (toast: ToastInput) => void
@@ -37,6 +38,7 @@ function formatBytes(n: number): string {
 export const ShieldToolkitCard: React.FC<Props> = ({
   locale,
   vmName,
+  running = false,
   disabled = false,
   onCopy,
   onToast,
@@ -112,11 +114,17 @@ export const ShieldToolkitCard: React.FC<Props> = ({
     if (selectedCats.length === 0 || busyAction) return
     setBusyAction('quarantine')
     try {
-      await api.RunVMQuarantine(vmName, selectedCats, true)
+      const batch = await api.RunVMQuarantine(vmName, selectedCats, true)
       setConfirmQuarantine(false)
       const next = await api.GetVMQuarantineLedger(vmName)
       setView(next)
-      onToast({ kind: 'ok', title: tr('shieldQuarantineToastDone') })
+      if (batch.status === 'failed') {
+        onError(tr('shieldQuarantineTitle'), new Error(batch.error || tr('shieldQuarantineStatusFailed')))
+      } else if (batch.status === 'quarantined') {
+        onToast({ kind: 'ok', title: tr('shieldQuarantineToastDone') })
+      } else {
+        onToast({ kind: 'warning', title: tr(BATCH_STATUS_KEYS[batch.status] ?? 'shieldQuarantineStatusPending') })
+      }
     } catch (e) {
       console.warn('[quarantine] RunVMQuarantine failed:', e)
       onError(tr('shieldQuarantineTitle'), e)
@@ -130,11 +138,17 @@ export const ShieldToolkitCard: React.FC<Props> = ({
     const batchID = pendingRestore.batch_id
     setBusyAction('restore')
     try {
-      await api.RestoreVMQuarantineBatch(vmName, batchID, true)
+      const batch = await api.RestoreVMQuarantineBatch(vmName, batchID, true)
       setPendingRestore(null)
       const next = await api.GetVMQuarantineLedger(vmName)
       setView(next)
-      onToast({ kind: 'ok', title: tr('shieldQuarantineToastRestored') })
+      if (batch.status === 'failed') {
+        onError(tr('shieldQuarantineRestoreBtn'), new Error(batch.error || tr('shieldQuarantineStatusFailed')))
+      } else if (batch.status === 'restored') {
+        onToast({ kind: 'ok', title: tr('shieldQuarantineToastRestored') })
+      } else {
+        onToast({ kind: 'warning', title: tr(BATCH_STATUS_KEYS[batch.status] ?? 'shieldQuarantineStatusRestoring') })
+      }
     } catch (e) {
       console.warn('[quarantine] RestoreVMQuarantineBatch failed:', e)
       onError(tr('shieldQuarantineRestoreBtn'), e)
@@ -156,7 +170,7 @@ export const ShieldToolkitCard: React.FC<Props> = ({
         <div className="insp-commit-actions">
           <Button
             variant="ghost"
-            disabled={disabled || busyAction !== null}
+            disabled={disabled || running || busyAction !== null}
             icon={<GitFork size={12} />}
             onClick={() => {
               setCloneName(`${vmName}-acct2`)
@@ -219,20 +233,32 @@ export const ShieldToolkitCard: React.FC<Props> = ({
         ) : (
           batches.slice(0, 5).map((b) => {
             const stKey = BATCH_STATUS_KEYS[b.status] ?? 'shieldQuarantineStatusPending'
+            const canRestore =
+              b.status === 'quarantined' ||
+              (b.status === 'failed' && Boolean(b.items?.some((it) => !it.restored && Boolean(it.quarantined_path))))
             return (
-              <div key={b.batch_id} className="insp-row" style={{ minHeight: '24px' }}>
-                <span className="insp-field-hint">
-                  <code>{b.batch_id}</code> · {tr(stKey)} ({b.item_count} · {formatBytes(b.total_bytes)})
-                </span>
-                {b.status === 'quarantined' && (
-                  <Button
-                    variant="ghost"
-                    disabled={disabled || busyAction !== null || !view?.guest_connected || needsUpgrade}
-                    icon={<RotateCcw size={12} />}
-                    onClick={() => setPendingRestore(b)}
-                  >
-                    {tr('shieldQuarantineRestoreBtn')}
-                  </Button>
+              <div key={b.batch_id} className="stack-1" style={{ gap: '2px' }}>
+                <div className="insp-row" style={{ minHeight: '24px' }}>
+                  <span className="insp-field-hint">
+                    <code>{b.batch_id}</code> · {tr(stKey)} ({b.item_count} · {formatBytes(b.total_bytes)})
+                  </span>
+                  {canRestore && (
+                    <Button
+                      variant="ghost"
+                      disabled={disabled || busyAction !== null || !view?.guest_connected || needsUpgrade}
+                      icon={<RotateCcw size={12} />}
+                      onClick={() => setPendingRestore(b)}
+                    >
+                      {tr('shieldQuarantineRestoreBtn')}
+                    </Button>
+                  )}
+                </div>
+                {b.error && <span className="insp-field-hint warn-text">{b.error}</span>}
+                {b.items && b.items.length > 0 && (
+                  <div className="insp-field-hint" style={{ opacity: 0.78, paddingLeft: '8px' }}>
+                    {b.items.slice(0, 4).map((it) => `${it.rel_path} (${formatBytes(it.size_bytes)})`).join(', ')}
+                    {b.items.length > 4 ? ` +${b.items.length - 4}` : ''}
+                  </div>
                 )}
               </div>
             )

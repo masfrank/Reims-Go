@@ -14,7 +14,7 @@ import (
 const (
 	// StateFile stores per-VM pinned exit identity and 48-hour drift observations.
 	StateFile       = ".reims-go-egress.json"
-	maxHistoryCount = 64
+	maxHistoryCount = 512
 )
 
 // LoadState reads per-VM egress guard state; a missing file returns empty state with nil error.
@@ -86,7 +86,7 @@ func RecordObservation(st *VMState, snap *ExitSnapshot, policy ExitPolicy, overa
 	if n := len(st.History); n > 0 {
 		last := st.History[n-1]
 		if last.IP == snap.IP && strings.EqualFold(last.Country, snap.Country) && last.Verdict == overall &&
-			now.UnixMilli()-last.ObservedAt < 60*1000 {
+			now.UnixMilli()-last.ObservedAt < 15*60*1000 {
 			st.History[n-1].ObservedAt = now.UnixMilli()
 			return
 		}

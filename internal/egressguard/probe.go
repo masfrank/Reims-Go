@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -40,6 +39,7 @@ func ProbeExit(
 
 	var dialErrCount int
 	var totalErrCount int
+	var best *ExitSnapshot
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext:       dialer.DialContext,
@@ -49,8 +49,20 @@ func ProbeExit(
 	}
 
 	var lastErr error
-	for _, ep := range endpoints {
-		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	for idx, ep := range endpoints {
+		if ctx.Err() != nil {
+			break
+		}
+		perAttempt := 4 * time.Second
+		if len(endpoints) == 1 || best == nil && idx == len(endpoints)-1 {
+			perAttempt = 6 * time.Second
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			if rem := time.Until(deadline); rem > 0 && rem < perAttempt {
+				perAttempt = rem
+			}
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, perAttempt)
 		req, rerr := http.NewRequestWithContext(reqCtx, http.MethodGet, ep, nil)
 		if rerr != nil {
 			cancel()
@@ -65,10 +77,8 @@ func ProbeExit(
 			cancel()
 			totalErrCount++
 			lastErr = doErr
-			if !errors.Is(doErr, context.DeadlineExceeded) && !errors.Is(doErr, context.Canceled) {
-				if isProxyTransportErr(doErr) {
-					dialErrCount++
-				}
+			if !errors.Is(doErr, context.Canceled) && isProxyTransportErr(doErr) {
+				dialErrCount++
 			}
 			continue
 		}
@@ -91,9 +101,43 @@ func ProbeExit(
 			lastErr = perr
 			continue
 		}
-		return parsed, false, nil
+		if best == nil {
+			best = parsed
+		} else if parsed.IP == best.IP {
+			mergeExitSnapshot(best, parsed)
+		}
+		if best.IP != "" && best.Country != "" && best.Timezone != "" {
+			return best, false, nil
+		}
+	}
+	if best != nil && best.IP != "" {
+		return best, false, nil
 	}
 	return nil, totalErrCount > 0 && dialErrCount == totalErrCount, lastErr
+}
+
+func mergeExitSnapshot(dst, src *ExitSnapshot) {
+	if dst == nil || src == nil {
+		return
+	}
+	if dst.Country == "" {
+		dst.Country = src.Country
+	}
+	if dst.Region == "" {
+		dst.Region = src.Region
+	}
+	if dst.City == "" {
+		dst.City = src.City
+	}
+	if dst.ASN == "" {
+		dst.ASN = src.ASN
+	}
+	if dst.Org == "" {
+		dst.Org = src.Org
+	}
+	if dst.Timezone == "" {
+		dst.Timezone = src.Timezone
+	}
 }
 
 func isProxyTransportErr(err error) bool {
@@ -105,8 +149,35 @@ func isProxyTransportErr(err error) bool {
 		strings.Contains(s, "http connect") ||
 		strings.Contains(s, "connection refused") ||
 		strings.Contains(s, "no connection could be made") ||
-		strings.Contains(s, "network is unreachable") ||
-		strings.Contains(s, "eof")
+		strings.Contains(s, "network is unreachable")
+}
+
+func normalizeCountryCode(raw string) string {
+	cc := strings.ToUpper(strings.TrimSpace(raw))
+	if len(cc) != 2 || cc == "XX" || cc == "T1" || cc == "ZZ" || cc == "--" {
+		return ""
+	}
+	for i := 0; i < 2; i++ {
+		if cc[i] < 'A' || cc[i] > 'Z' {
+			return ""
+		}
+	}
+	return cc
+}
+
+func extractASNTag(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) < 3 || (s[0] != 'A' && s[0] != 'a') || (s[1] != 'S' && s[1] != 's') {
+		return ""
+	}
+	end := 2
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
+	}
+	if end == 2 {
+		return ""
+	}
+	return "AS" + s[2:end]
 }
 
 func parseExitResponse(source, contentType string, body []byte, now time.Time) (*ExitSnapshot, error) {
@@ -126,7 +197,7 @@ func parseExitResponse(source, contentType string, body []byte, now time.Time) (
 			case "ip":
 				snap.IP = strings.TrimSpace(v)
 			case "loc":
-				snap.Country = strings.ToUpper(strings.TrimSpace(v))
+				snap.Country = normalizeCountryCode(v)
 			}
 		}
 	} else {
@@ -157,7 +228,7 @@ func parseExitResponse(source, contentType string, body []byte, now time.Time) (
 		if cc == "" && len(strings.TrimSpace(payload.Country)) == 2 {
 			cc = strings.TrimSpace(payload.Country)
 		}
-		snap.Country = strings.ToUpper(cc)
+		snap.Country = normalizeCountryCode(cc)
 		snap.Region = strings.TrimSpace(payload.Region)
 		snap.City = strings.TrimSpace(payload.City)
 		snap.ASN = strings.TrimSpace(payload.ASN)
@@ -165,6 +236,9 @@ func parseExitResponse(source, contentType string, body []byte, now time.Time) (
 			snap.ASN = "AS" + strconv.Itoa(payload.Connection.ASN)
 		}
 		snap.Org = firstNonEmpty(payload.Org, payload.Connection.Org, payload.Connection.ISP)
+		if snap.ASN == "" {
+			snap.ASN = extractASNTag(snap.Org)
+		}
 		switch tz := payload.Timezone.(type) {
 		case string:
 			snap.Timezone = strings.TrimSpace(tz)
@@ -227,6 +301,22 @@ func ProbeDNS(ctx context.Context, dialer *proxybridge.Dialer, cfg proxybridge.R
 	var resp dns.Msg
 	if err := resp.Unpack(wireResp); err != nil {
 		return ProbeCheck{ID: "probe_dns", Verdict: VerdictUnknown, Code: "dns_invalid_reply", Detail: err.Error()}
+	}
+	if resp.Rcode != dns.RcodeSuccess {
+		return ProbeCheck{
+			ID:      "probe_dns",
+			Verdict: VerdictFail,
+			Code:    "dns_bad_rcode",
+			Detail:  dns.RcodeToString[resp.Rcode],
+		}
+	}
+	if len(resp.Answer) == 0 {
+		return ProbeCheck{
+			ID:      "probe_dns",
+			Verdict: VerdictUnknown,
+			Code:    "dns_empty_answer",
+			Detail:  "DNS reply contained no answer records",
+		}
 	}
 	if !norm.AllowLAN {
 		for _, rr := range resp.Answer {
@@ -300,15 +390,23 @@ func exchangeTCPDNS(ctx context.Context, dialer *proxybridge.Dialer, addr string
 func RunAudit(ctx context.Context, req AuditRequest) StatusReport {
 	now := time.Now()
 	policy := NormalizePolicy(req.Policy)
+	effectivePin := strings.TrimSpace(policy.PinExitIP)
+	if effectivePin == "" && policy.AutoPinFirstIP {
+		effectivePin = strings.TrimSpace(req.State.PinnedIP)
+	}
 	report := StatusReport{
 		VMName:       req.VMName,
 		GateMode:     policy.Mode,
-		PinnedIP:     firstNonEmpty(policy.PinExitIP, req.State.PinnedIP),
+		PinnedIP:     effectivePin,
 		HistoryCount: len(req.State.History),
 		CheckedAt:    now.UnixMilli(),
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, time.Duration(policy.ProbeTimeoutSec)*time.Second)
+	timeout := time.Duration(policy.ProbeTimeoutSec) * time.Second
+	if timeout < 12*time.Second {
+		timeout = 12 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var ks proxybridge.KillSwitchProbeResult
@@ -347,18 +445,20 @@ func RunAudit(ctx context.Context, req AuditRequest) StatusReport {
 	}
 
 	checks, overall, distinctIPs, countries, needsApproval, reason := EvaluateExit(
-		policy, snap, err, dialFailed, req.State.History, req.State.PinnedIP, req.State.ApprovedAt, now,
+		policy, snap, err, dialFailed, req.State.History, effectivePin, req.State.ApprovedAt, now,
 	)
 	dnsCheck := ProbeDNS(probeCtx, dialer, req.Runtime, req.TestTLSConf)
 	checks = append(checks, dnsCheck, ipv6Check, stunCheck)
 
 	if dnsCheck.Verdict == VerdictFail || ipv6Check.Verdict == VerdictFail || stunCheck.Verdict == VerdictFail {
 		overall = VerdictFail
+		needsApproval = false
 		if reason == "" {
 			reason = firstNonEmpty(dnsCheck.Code, ipv6Check.Code, stunCheck.Code)
 		}
 	} else if dnsCheck.Verdict == VerdictUnknown && overall == VerdictPass {
 		overall = VerdictUnknown
+		needsApproval = false
 		reason = firstNonEmpty(reason, dnsCheck.Code)
 	}
 
@@ -382,6 +482,5 @@ func RunAudit(ctx context.Context, req AuditRequest) StatusReport {
 			report.LeaseRevokedReason = reason
 		}
 	}
-	_ = net.ErrClosed
 	return report
 }

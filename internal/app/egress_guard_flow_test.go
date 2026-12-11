@@ -130,7 +130,7 @@ func TestEgressGatePreStartDriftRevokeAndApproveFlow(t *testing.T) {
 	}
 
 	// 1. Pre-start gate blocks HK exit cleanly before opening the bridge.
-	_, err = app.ensureProxyBridge(vmName, vmDir, "", "52:54:00:aa:bb:cc", sock, cfg)
+	_, err = app.ensureProxyBridgeWithOptions(vmName, vmDir, "", "52:54:00:aa:bb:cc", sock, cfg, false)
 	var coded *i18n.CodedError
 	if !errors.As(err, &coded) || coded.Code != "E_NETWORK_EGRESS_GATE_BLOCKED" {
 		t.Fatalf("expected E_NETWORK_EGRESS_GATE_BLOCKED on HK exit, got %v", err)
@@ -140,7 +140,7 @@ func TestEgressGatePreStartDriftRevokeAndApproveFlow(t *testing.T) {
 	mu.Lock()
 	curIP, curCC = "198.51.100.10", "US"
 	mu.Unlock()
-	bridge, err := app.ensureProxyBridge(vmName, vmDir, "", "52:54:00:aa:bb:cc", sock, cfg)
+	bridge, err := app.ensureProxyBridgeWithOptions(vmName, vmDir, "", "52:54:00:aa:bb:cc", sock, cfg, false)
 	if err != nil {
 		t.Fatalf("expected US exit gate to open bridge, got %v", err)
 	}

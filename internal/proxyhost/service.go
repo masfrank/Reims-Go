@@ -16,9 +16,11 @@ import (
 // Service orchestrates subscription storage, per-VM port assignment, config
 // generation, and external proxy core supervision for the proxy-host sidecar.
 type Service struct {
-	mu    sync.Mutex
-	store *Store
-	sup   *CoreSupervisor
+	mu     sync.Mutex
+	store  *Store
+	sup    *CoreSupervisor
+	cached bool
+	state  HostState
 }
 
 // NewService constructs a Service storing state and generated runtime configs under dataDir.
@@ -83,7 +85,7 @@ func (s *Service) HandleCommand(ctx context.Context, command string, args map[st
 func (s *Service) Diagnostics(vmName string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return fmt.Sprintf("proxy-host state error: %v", err)
 	}
@@ -108,7 +110,7 @@ func (s *Service) Diagnostics(vmName string) string {
 func (s *Service) cmdStatus() (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +131,7 @@ func (s *Service) cmdStatus() (map[string]any, error) {
 func (s *Service) cmdConfigure(ctx context.Context, args map[string]any) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +169,7 @@ func (s *Service) cmdConfigure(ctx context.Context, args map[string]any) (map[st
 		cfg.HTTPProxy = strings.TrimSpace(raw)
 	}
 	st.Config = NormalizeConfig(cfg)
-	if err := s.store.Save(st); err != nil {
+	if err := s.saveStateLocked(st); err != nil {
 		return nil, err
 	}
 	if s.sup.Status().Running && len(st.Assignments) > 0 && st.Config.CorePath != "" {
@@ -187,7 +189,7 @@ func (s *Service) cmdListNodes(args map[string]any) (map[string]any, error) {
 	lowProto := strings.ToLower(strings.TrimSpace(proto))
 
 	s.mu.Lock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -232,7 +234,7 @@ func (s *Service) cmdAssignVM(ctx context.Context, args map[string]any) (map[str
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +247,7 @@ func (s *Service) cmdAssignVM(ctx context.Context, args map[string]any) (map[str
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.Save(st); err != nil {
+	if err := s.saveStateLocked(st); err != nil {
 		return nil, err
 	}
 
@@ -271,13 +273,13 @@ func (s *Service) cmdUnassignVM(ctx context.Context, args map[string]any) (map[s
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
 	removed := UnassignVM(&st, vmName)
 	if removed {
-		if err := s.store.Save(st); err != nil {
+		if err := s.saveStateLocked(st); err != nil {
 			return nil, err
 		}
 	}
@@ -305,10 +307,14 @@ func (s *Service) cmdResolveVMProxy(ctx context.Context, args map[string]any) (R
 	if !ok || strings.TrimSpace(vmName) == "" {
 		return ResolvedVMProxy{}, errors.New("vm is required")
 	}
+	allowAutoStart := true
+	if v, has := argBool(args, "allow_auto_start"); has {
+		allowAutoStart = v
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return ResolvedVMProxy{}, err
 	}
@@ -322,7 +328,7 @@ func (s *Service) cmdResolveVMProxy(ctx context.Context, args map[string]any) (R
 
 	core := s.sup.Status()
 	coreErr := ""
-	if !core.Running && st.Config.AutoStart && st.Config.CorePath != "" {
+	if allowAutoStart && !core.Running && st.Config.AutoStart && st.Config.CorePath != "" {
 		started, startErr := s.applyRuntimeLocked(ctx, st, true)
 		core = started
 		if startErr != nil {
@@ -353,7 +359,7 @@ func (s *Service) cmdResolveVMProxy(ctx context.Context, args map[string]any) (R
 func (s *Service) cmdStartOrReloadCore(ctx context.Context) (CoreStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return CoreStatus{}, err
 	}
@@ -370,7 +376,7 @@ func (s *Service) cmdStopCore() (CoreStatus, error) {
 func (s *Service) cmdPreviewConfig() (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +426,60 @@ func (s *Service) writeRuntimeConfigLocked(st HostState) (string, error) {
 		return "", err
 	}
 	return cfgPath, nil
+}
+
+func (s *Service) loadStateLocked() (HostState, error) {
+	if !s.cached {
+		loaded, err := s.store.Load()
+		if err != nil {
+			return HostState{}, err
+		}
+		s.state = cloneHostState(loaded)
+		s.cached = true
+	}
+	return cloneHostState(s.state), nil
+}
+
+func (s *Service) saveStateLocked(st HostState) error {
+	st.Config = NormalizeConfig(st.Config)
+	if st.Assignments == nil {
+		st.Assignments = map[string]VMAssignment{}
+	}
+	if err := s.store.Save(st); err != nil {
+		s.cached = false
+		return err
+	}
+	s.state = cloneHostState(st)
+	s.cached = true
+	return nil
+}
+
+func cloneHostState(in HostState) HostState {
+	out := in
+	out.Config = NormalizeConfig(in.Config)
+	if in.Subscriptions != nil {
+		subs := make([]Subscription, len(in.Subscriptions))
+		for i, sub := range in.Subscriptions {
+			if sub.Nodes != nil {
+				nodes := make([]ProxyNode, len(sub.Nodes))
+				for j, n := range sub.Nodes {
+					if n.ALPN != nil {
+						n.ALPN = append([]string(nil), n.ALPN...)
+					}
+					nodes[j] = n
+				}
+				sub.Nodes = nodes
+			}
+			subs[i] = sub
+		}
+		out.Subscriptions = subs
+	}
+	assigns := make(map[string]VMAssignment, len(in.Assignments))
+	for k, a := range in.Assignments {
+		assigns[k] = a
+	}
+	out.Assignments = assigns
+	return out
 }
 
 func argString(m map[string]any, key string) (string, bool) {

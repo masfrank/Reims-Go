@@ -215,6 +215,7 @@ func (s *dropShareStore) clear() {
 type dropWebDAVFS struct {
 	store          *dropShareStore
 	allowClipboard func() bool
+	shouldScrub    func() bool
 }
 
 var _ webdav.FileSystem = (*dropWebDAVFS)(nil)
@@ -355,6 +356,7 @@ func (f *dropWebDAVFS) OpenFile(_ context.Context, name string, flag int, _ os.F
 		return nil, err
 	}
 	allowClipboard := f.allowClipboard != nil && f.allowClipboard()
+	scrub := f.shouldScrub != nil && f.shouldScrub()
 	if rel == "." {
 		when, entries := f.store.rootSnapshot(allowClipboard)
 		d := &virtualDAVDir{info: virtualFileInfo{name: ".", when: when}}
@@ -372,6 +374,16 @@ func (f *dropWebDAVFS) OpenFile(_ context.Context, name string, flag int, _ os.F
 		d := &virtualDAVDir{info: virtualFileInfo{name: id, when: rec.createdAt}}
 		for _, alias := range rec.order {
 			e := rec.entries[alias]
+			if scrub && !e.IsDir && isScrubbableDropFilename(alias) {
+				if subFile, oerr := f.OpenFile(context.Background(), path.Join(id, alias), os.O_RDONLY, 0); oerr == nil {
+					if sst, serr := subFile.Stat(); serr == nil {
+						d.entries = append(d.entries, dropNamedInfo{sst, alias})
+						_ = subFile.Close()
+						continue
+					}
+					_ = subFile.Close()
+				}
+			}
 			if st, err := statDropPath(e.HostPath, rec.clipboard); err == nil && st.IsDir() == e.IsDir {
 				d.entries = append(d.entries, dropNamedInfo{st, alias})
 			}
@@ -409,10 +421,53 @@ func (f *dropWebDAVFS) OpenFile(_ context.Context, name string, flag int, _ os.F
 		}
 		return nil, os.ErrPermission
 	}
+	if scrub && !st.IsDir() && isScrubbableDropFilename(alias) && st.Size() >= 0 && st.Size() <= maxScrubDropBytes {
+		raw, readErr := io.ReadAll(io.LimitReader(file, maxScrubDropBytes+1))
+		_ = file.Close()
+		if readErr == nil && int64(len(raw)) <= maxScrubDropBytes {
+			cleaned, _ := mediascrub.ScrubFileBytes(alias, raw)
+			info := scrubbedFileInfo{
+				FileInfo: dropNamedInfo{st, alias},
+				size:     int64(len(cleaned)),
+				modTime:  st.ModTime().UTC().Truncate(24 * time.Hour),
+			}
+			return &scrubbedDAVFile{Reader: bytes.NewReader(cleaned), info: info}, nil
+		}
+		return nil, readErr
+	}
 	handle := &dropRootFile{File: file, root: root, name: alias}
 	root = nil
 	return handle, nil
 }
+
+const maxScrubDropBytes = 32 << 20
+
+func isScrubbableDropFilename(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".pdf", ".webp":
+		return true
+	}
+	return false
+}
+
+type scrubbedFileInfo struct {
+	os.FileInfo
+	size    int64
+	modTime time.Time
+}
+
+func (i scrubbedFileInfo) Size() int64        { return i.size }
+func (i scrubbedFileInfo) ModTime() time.Time { return i.modTime }
+
+type scrubbedDAVFile struct {
+	*bytes.Reader
+	info scrubbedFileInfo
+}
+
+func (*scrubbedDAVFile) Close() error                       { return nil }
+func (f *scrubbedDAVFile) Stat() (os.FileInfo, error)       { return f.info, nil }
+func (*scrubbedDAVFile) Readdir(int) ([]os.FileInfo, error) { return nil, os.ErrInvalid }
+func (*scrubbedDAVFile) Write([]byte) (int, error)          { return 0, os.ErrPermission }
 
 type dropRootFile struct {
 	*os.File
@@ -481,7 +536,7 @@ func serveDropFile(f webdav.FileSystem, w http.ResponseWriter, r *http.Request, 
 			if scrub {
 				modTime = modTime.UTC().Truncate(24 * time.Hour)
 				ext := strings.ToLower(filepath.Ext(st.Name()))
-				if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".pdf") && st.Size() >= 0 && st.Size() <= maxScrubBytes {
+				if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".pdf" || ext == ".webp") && st.Size() >= 0 && st.Size() <= maxScrubBytes {
 					if raw, readErr := io.ReadAll(io.LimitReader(file, maxScrubBytes+1)); readErr == nil && int64(len(raw)) <= maxScrubBytes {
 						cleaned, _ := mediascrub.ScrubFileBytes(st.Name(), raw)
 						reader = bytes.NewReader(cleaned)

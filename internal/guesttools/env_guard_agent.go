@@ -7,8 +7,54 @@ env_audit_last_at=0
 env_audit_last_seq=0
 env_audit_requested_seq=0
 env_audit_interval=300
+clock_sync_last_at=0
 env_locale_applied=""
 env_locale_error=""
+
+check_cow_guest_identity() {
+    [ -n "${HOME:-}" ] || return 0
+    id_dir=${APP_DIR:-$HOME/Library/Application Support/ReimsGuestTools}
+    cfg_file="$id_dir/config"
+    uuid_file="$id_dir/.reims-hw-uuid"
+    mounted_cfg="/Volumes/REIMSTOOLS/config"
+    hw_uuid=$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | /usr/bin/awk -F'"' '/IOPlatformUUID/{print $4; exit}' || true)
+    [ -n "$hw_uuid" ] || return 0
+
+    if [ -r "$mounted_cfg" ]; then
+        mounted_expected=$(unset REIMS_EXPECTED_UUID; . "$mounted_cfg" >/dev/null 2>&1 || true; printf '%s' "${REIMS_EXPECTED_UUID:-}")
+        if [ -f "$cfg_file" ]; then
+            rebind=0
+            if command -v same_guest_identity >/dev/null 2>&1 && ! same_guest_identity "$cfg_file" "$mounted_cfg"; then
+                rebind=1
+            fi
+            if [ -n "$mounted_expected" ] && [ "$mounted_expected" = "$hw_uuid" ]; then
+                cached_uuid=$(/bin/cat "$uuid_file" 2>/dev/null || true)
+                [ "$cached_uuid" = "$hw_uuid" ] || rebind=1
+            fi
+            if [ "$rebind" -eq 1 ]; then
+                /bin/mkdir -p "$id_dir"
+                /bin/cp -f "$mounted_cfg" "$cfg_file" 2>/dev/null || true
+                /bin/chmod 600 "$cfg_file" 2>/dev/null || true
+                . "$cfg_file" 2>/dev/null || true
+            fi
+        fi
+        /bin/mkdir -p "$id_dir" 2>/dev/null || true
+        printf '%s\n' "$hw_uuid" >"$uuid_file" 2>/dev/null || true
+        return 0
+    fi
+
+    if [ -f "$uuid_file" ]; then
+        cached_uuid=$(/bin/cat "$uuid_file" 2>/dev/null || true)
+        if [ -n "$cached_uuid" ] && [ "$cached_uuid" != "$hw_uuid" ]; then
+            /bin/rm -f "$cfg_file" 2>/dev/null || true
+            REIMS_TOKEN=""
+            REIMS_VM=""
+        fi
+    else
+        /bin/mkdir -p "$id_dir" 2>/dev/null || true
+        printf '%s\n' "$hw_uuid" >"$uuid_file" 2>/dev/null || true
+    fi
+}
 
 config_json_str() {
     key="$2"
@@ -37,8 +83,21 @@ config_json_num() {
     esac
 }
 
+config_json_bool() {
+    key="$2"
+    case "$1" in
+        *"\"$key\":true"*) printf 'true\n' ;;
+        *"\"$key\":false"*) printf 'false\n' ;;
+        *) return 1 ;;
+    esac
+}
+
 valid_apple_locale() {
     case "$1" in
+        ""|*[!a-zA-Z0-9_@=.-]*) return 1 ;;
+    esac
+    base=${1%%@*}
+    case "$base" in
         [a-z][a-z]_[A-Z][A-Z]|[a-z][a-z]) return 0 ;;
         *) return 1 ;;
     esac
@@ -69,6 +128,7 @@ current_apple_languages_json() {
 }
 
 sync_env_align() {
+    check_cow_guest_identity
     cfg="$1"
     seq=$(config_json_num "$cfg" "env_audit_seq") || seq=""
     case "$seq" in
@@ -77,12 +137,17 @@ sync_env_align() {
     esac
     interval=$(config_json_num "$cfg" "env_align_interval_sec") || interval=""
     case "$interval" in
-        ""|*[!0-9]*|0) ;;
+        ""|*[!0-9]*) ;;
         *) env_audit_interval=$interval ;;
     esac
 
     desired_locale=$(config_json_str "$cfg" "env_locale") || desired_locale=""
     desired_langs=$(config_json_str "$cfg" "env_languages") || desired_langs=""
+    desired_country=$(config_json_str "$cfg" "env_country") || desired_country=""
+    desired_meas=$(config_json_str "$cfg" "env_measurement") || desired_meas=""
+    desired_temp=$(config_json_str "$cfg" "env_temperature") || desired_temp=""
+    desired_coll=$(config_json_str "$cfg" "env_collation") || desired_coll=""
+    desired_24h=$(config_json_bool "$cfg" "env_force_24h") || desired_24h=""
     env_locale_error=""
     if [ -n "$desired_locale" ]; then
         if valid_apple_locale "$desired_locale"; then
@@ -102,9 +167,20 @@ sync_env_align() {
     fi
 
     if [ -n "$desired_langs" ]; then
-        first_lang=${desired_langs%%,*}
-        cur_first=$(current_apple_languages_json | sed -n 's/^\["\([^"]*\)".*/\1/p')
-        if [ -n "$first_lang" ] && [ "$cur_first" != "$first_lang" ]; then
+        desired_langs_json="["
+        l_first=1
+        old_ifs=$IFS
+        IFS=','
+        for tag in $desired_langs; do
+            [ -n "$tag" ] || continue
+            if [ "$l_first" -eq 0 ]; then desired_langs_json="$desired_langs_json,"; fi
+            desired_langs_json="$desired_langs_json\"$tag\""
+            l_first=0
+        done
+        IFS=$old_ifs
+        desired_langs_json="$desired_langs_json]"
+        cur_langs_json=$(current_apple_languages_json)
+        if [ "$desired_langs_json" != "[]" ] && [ "$cur_langs_json" != "$desired_langs_json" ]; then
             lang_args=$(printf '%s' "$desired_langs" | tr ',' ' ')
             # shellcheck disable=SC2086
             if ! /usr/bin/defaults write -g AppleLanguages -array $lang_args >/dev/null 2>&1; then
@@ -112,6 +188,59 @@ sync_env_align() {
             fi
         fi
     fi
+
+    case "$desired_country" in
+        [A-Z][A-Z])
+            cur_c=$(/usr/bin/defaults read -g Country 2>/dev/null || true)
+            if [ "$cur_c" != "$desired_country" ]; then
+                /usr/bin/defaults write -g Country -string "$desired_country" >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+    case "$desired_meas" in
+        US)
+            /usr/bin/defaults write -g AppleMeasurementUnits -string "Inches" >/dev/null 2>&1 || true
+            /usr/bin/defaults write -g AppleMetricUnits -bool NO >/dev/null 2>&1 || true
+            ;;
+        Metric)
+            /usr/bin/defaults write -g AppleMeasurementUnits -string "Centimeters" >/dev/null 2>&1 || true
+            /usr/bin/defaults write -g AppleMetricUnits -bool YES >/dev/null 2>&1 || true
+            ;;
+    esac
+    case "$desired_temp" in
+        Fahrenheit|Celsius)
+            /usr/bin/defaults write -g AppleTemperatureUnit -string "$desired_temp" >/dev/null 2>&1 || true
+            ;;
+    esac
+    case "$desired_coll" in
+        [a-z][a-z])
+            /usr/bin/defaults write -g AppleCollationOrder -string "$desired_coll" >/dev/null 2>&1 || true
+            ;;
+    esac
+    case "$desired_24h" in
+        true)
+            /usr/bin/defaults write -g AppleICUForce24HourTime -bool YES >/dev/null 2>&1 || true
+            ;;
+        false)
+            /usr/bin/defaults write -g AppleICUForce24HourTime -bool NO >/dev/null 2>&1 || true
+            ;;
+    esac
+
+    if [ "${timezone_helper_ready:-false}" = "true" ] && [ -n "${TIMEZONE_HELPER:-}" ]; then
+        host_unix=$(config_json_num "$cfg" "host_utc_unix") || host_unix=""
+        if [ -n "$host_unix" ] && [ "$host_unix" -ge 1700000000 ] 2>/dev/null; then
+            guest_unix=$(/bin/date -u +%s 2>/dev/null || printf '0')
+            skew=$((host_unix - guest_unix))
+            if [ "$skew" -lt 0 ]; then skew=$((-skew)); fi
+            if [ "$skew" -gt 15 ] && [ $((guest_unix - clock_sync_last_at)) -ge 120 ]; then
+                if /usr/bin/grep -q -- '--sync-clock' "$TIMEZONE_HELPER" 2>/dev/null; then
+                    /usr/bin/sudo -n -- "$TIMEZONE_HELPER" --sync-clock "$host_unix" >/dev/null 2>&1 || true
+                    clock_sync_last_at=$guest_unix
+                fi
+            fi
+        fi
+    fi
+
     if command -v sync_quarantine_job >/dev/null 2>&1; then
         sync_quarantine_job "$cfg"
     fi
@@ -120,7 +249,7 @@ sync_env_align() {
 collect_keyboards_json() {
     /usr/bin/defaults read com.apple.HIToolbox AppleEnabledInputSources 2>/dev/null | awk '
         BEGIN { count = 0; out = "[" }
-        /InputSourceKind|KeyboardLayout Name|Input Mode|Bundle ID/ {
+        /^[[:space:]]*("Input Mode"|"KeyboardLayout Name"|"Bundle ID")[[:space:]]*=/ {
             sub(/^[^=]*=[[:space:]]*/, "", $0)
             gsub(/[";]/, "", $0)
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
@@ -140,14 +269,25 @@ collect_chinese_fonts_json() {
     out="["
     for dir in "$HOME/Library/Fonts" "/Library/Fonts"; do
         [ -d "$dir" ] || continue
-        for f in "$dir"/*PingFang* "$dir"/*Song* "$dir"/*Hei* "$dir"/*Kai* "$dir"/*Fang* "$dir"/*NotoSansCJK* "$dir"/*SourceHan* "$dir"/*SimSun* "$dir"/*SimHei* "$dir"/*YaHei* "$dir"/*Alibaba* "$dir"/*Harmony* "$dir"/*MiSans* "$dir"/*LXGW*; do
+        for f in "$dir"/*; do
             [ -e "$f" ] || continue
             base=$(/usr/bin/basename "$f" 2>/dev/null || continue)
+            matched=0
+            safe="$base"
             case "$base" in
-                *[!a-zA-Z0-9._\ -]*) continue ;;
+                *PingFang*|*Song*|*Hei*|*Kai*|*Fang*|*NotoSansCJK*|*SourceHan*|*SimSun*|*SimHei*|*YaHei*|*Alibaba*|*Harmony*|*MiSans*|*LXGW*|*Hiragino*SC*|*STHeiti*|*STSong*)
+                    matched=1
+                    ;;
             esac
+            case "$base" in
+                *[!a-zA-Z0-9._\ -]*)
+                    matched=1
+                    safe="cjk-nonascii-$((count + 1))"
+                    ;;
+            esac
+            [ "$matched" -eq 1 ] || continue
             if [ "$count" -gt 0 ]; then out="$out,"; fi
-            out="$out\"$base\""
+            out="$out\"$safe\""
             count=$((count + 1))
             [ "$count" -lt 12 ] || break 2
         done
@@ -217,24 +357,52 @@ collect_env_leaks_json() {
     }
     for name in ANTHROPIC_BASE_URL ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
         val=$(printenv "$name" 2>/dev/null || true)
+        if [ -z "$val" ]; then
+            val=$(/bin/launchctl getenv "$name" 2>/dev/null || true)
+        fi
         if [ -n "$val" ]; then
             add_leak "env:$name"
         fi
-        for rc in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bash_profile"; do
+        for rc in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.bashrc"; do
             if [ -f "$rc" ] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?$name=" "$rc" 2>/dev/null; then
                 add_leak "env:$name"
             fi
         done
     done
-    tz_env=$(printenv TZ 2>/dev/null || true)
+    tz_env=$(/bin/launchctl getenv TZ 2>/dev/null || true)
+    if [ -z "$tz_env" ]; then
+        tz_env=$(printenv TZ 2>/dev/null || true)
+    fi
     case "$tz_env" in
         *Shanghai*|*Chongqing*|*Hong_Kong*|*Macau*|PRC) add_leak "env:TZ_CN" ;;
     esac
-    lang_env="${LANG:-${LC_ALL:-}}"
-    case "$lang_env" in
-        zh_CN*|zh_Hans*) add_leak "env:LANG_ZH_CN" ;;
-    esac
+    for rc in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.bashrc"; do
+        [ -f "$rc" ] || continue
+        if grep -Eq "^[[:space:]]*(export[[:space:]]+)?TZ=.*(Shanghai|Chongqing|Hong_Kong|Macau|PRC)" "$rc" 2>/dev/null; then
+            add_leak "env:TZ_CN"
+        fi
+        if grep -Eq "^[[:space:]]*(export[[:space:]]+)?(LANG|LC_ALL|LC_CTYPE)=[\"']?(zh_CN|zh_Hans)" "$rc" 2>/dev/null; then
+            add_leak "env:LANG_ZH_CN"
+        fi
+    done
+    for var in LANG LC_ALL LC_CTYPE; do
+        lval=$(/bin/launchctl getenv "$var" 2>/dev/null || true)
+        case "$lval" in
+            zh_CN*|zh_Hans*) add_leak "env:LANG_ZH_CN" ;;
+        esac
+    done
+    if [ -z "${REIMS_AGENT_PROCESS:-}" ]; then
+        lang_env="${LANG:-${LC_ALL:-}}"
+        case "$lang_env" in
+            zh_CN*|zh_Hans*) add_leak "env:LANG_ZH_CN" ;;
+        esac
+    fi
     printf '%s]' "$out"
+}
+
+safe_scutil_name() {
+    val=$(/usr/sbin/scutil --get "$1" 2>/dev/null || true)
+    printf '%s' "$val" | tr -cd 'a-zA-Z0-9._-' | cut -c1-64
 }
 
 report_env_audit() {
@@ -252,8 +420,11 @@ report_env_audit() {
     fonts=$(collect_chinese_fonts_json)
     tools=$(collect_tools_json)
     leaks=$(collect_env_leaks_json)
-    payload=$(printf '{"agent_version":%d,"guest_unix_sec":%s,"timezone":"%s","auto_timezone":%s,"locale":"%s","languages":%s,"keyboards":%s,"chinese_fonts":%s,"env_leaks":%s,"tool_versions":%s,"locale_applied":"%s","locale_error":"%s"}' \
-        ` + strconv.Itoa(CurrentAgentVersion) + ` "$unix_now" "$cur_tz" "$auto_tz" "$cur_loc" "$cur_langs" "$kbs" "$fonts" "$leaks" "$tools" "$env_locale_applied" "$env_locale_error")
+    c_name=$(safe_scutil_name ComputerName)
+    lh_name=$(safe_scutil_name LocalHostName)
+    h_name=$(safe_scutil_name HostName)
+    payload=$(printf '{"agent_version":%d,"audit_seq":%s,"guest_unix_sec":%s,"timezone":"%s","auto_timezone":%s,"locale":"%s","languages":%s,"keyboards":%s,"chinese_fonts":%s,"env_leaks":%s,"tool_versions":%s,"computer_name":"%s","local_host_name":"%s","host_name":"%s","locale_applied":"%s","locale_error":"%s"}' \
+        ` + strconv.Itoa(CurrentAgentVersion) + ` "$env_audit_requested_seq" "$unix_now" "$cur_tz" "$auto_tz" "$cur_loc" "$cur_langs" "$kbs" "$fonts" "$leaks" "$tools" "$c_name" "$lh_name" "$h_name" "$env_locale_applied" "$env_locale_error")
     /usr/bin/curl -fsS -m 5 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \

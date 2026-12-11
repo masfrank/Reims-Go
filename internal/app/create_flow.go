@@ -228,7 +228,11 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 	}
 	guestLang := strings.TrimSpace(opts.GuestLang)
 	if guestLang == "" && opts.SourceMode != "disk" {
-		guestLang = opencore.DefaultGuestLang(cfgCopy.Locale)
+		if strings.EqualFold(strings.TrimSpace(opts.NetworkMode), "proxy") {
+			guestLang = "en-US:0"
+		} else {
+			guestLang = opencore.DefaultGuestLang(cfgCopy.Locale)
+		}
 	}
 	release := ""
 	if opts.SourceMode != "disk" {

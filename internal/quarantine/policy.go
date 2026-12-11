@@ -13,22 +13,19 @@ import (
 
 var batchIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 
-var allowedRelPrefixes = []string{
-	".claude/cache",
-	".claude/statsig",
-	".claude/todos",
-	"Library/Application Support/Claude/Cache",
-	"Library/Application Support/Claude/Code Cache",
-	"Library/Application Support/Claude/GPUCache",
-	"Library/Caches/com.anthropic.claudefordesktop",
-	"Library/Caches/Google/Chrome",
-	"Library/Caches/com.apple.Safari",
-	"Library/Caches/company.thebrowser.Browser",
-	"Library/Caches/Firefox",
-	"Library/Caches/com.apple.nsurlsessiond",
-	"Library/Caches/CloudKit",
-	"Library/Caches/GeoServices",
-	"Library/Caches/com.apple.networkserviceproxy",
+var allowedRelPrefixes = buildAllowedRelPrefixes()
+
+func buildAllowedRelPrefixes() []string {
+	var out []string
+	for _, cat := range allowedCategories {
+		for _, p := range cat.Paths {
+			rel := strings.TrimPrefix(strings.TrimSpace(p), "~/")
+			if rel != "" {
+				out = append(out, path.Clean(rel))
+			}
+		}
+	}
+	return out
 }
 
 var deniedSegments = []string{
@@ -169,15 +166,22 @@ func SanitizeReceipt(in QuarantineReceipt, now time.Time) QuarantineReceipt {
 	return out
 }
 
-func cleanBounded(raw string, maxLen int) string {
+func cleanBounded(raw string, maxRunes int) string {
 	s := strings.TrimSpace(raw)
-	if len(s) > maxLen {
-		s = s[:maxLen]
+	if maxRunes <= 0 {
+		return ""
 	}
-	return strings.Map(func(r rune) rune {
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
-			return -1
+			continue
 		}
-		return r
-	}, s)
+		if count >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
 }

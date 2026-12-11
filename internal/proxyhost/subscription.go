@@ -19,7 +19,7 @@ func (s *Service) cmdImportSubscription(ctx context.Context, args map[string]any
 	name, _ := argString(args, "name")
 
 	s.mu.Lock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func (s *Service) cmdImportSubscription(ctx context.Context, args map[string]any
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err = s.store.Load()
+	st, err = s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -71,9 +71,20 @@ func (s *Service) cmdImportSubscription(ctx context.Context, args map[string]any
 	}
 	if !replaced {
 		st.Subscriptions = append(st.Subscriptions, sub)
+	} else {
+		reconcileAssignmentsWithNodes(&st)
 	}
-	if err := s.store.Save(st); err != nil {
+	if err := s.saveStateLocked(st); err != nil {
 		return nil, err
+	}
+	if replaced && s.sup.Status().Running {
+		if len(st.Assignments) == 0 {
+			s.sup.Stop()
+		} else if st.Config.CorePath != "" {
+			if _, err := s.applyRuntimeLocked(ctx, st, true); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return map[string]any{
 		"subscription": summarizeSubscription(sub),
@@ -88,7 +99,7 @@ func (s *Service) cmdRefreshSubscription(ctx context.Context, args map[string]an
 	}
 
 	s.mu.Lock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -118,7 +129,7 @@ func (s *Service) cmdRefreshSubscription(ctx context.Context, args map[string]an
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err = s.store.Load()
+	st, err = s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -141,12 +152,16 @@ func (s *Service) cmdRefreshSubscription(ctx context.Context, args map[string]an
 	st.Subscriptions[idx].Nodes = nodes
 
 	reconcileAssignmentsWithNodes(&st)
-	if err := s.store.Save(st); err != nil {
+	if err := s.saveStateLocked(st); err != nil {
 		return nil, err
 	}
-	if s.sup.Status().Running && st.Config.CorePath != "" {
-		if _, err := s.applyRuntimeLocked(ctx, st, len(st.Assignments) > 0); err != nil {
-			return nil, err
+	if s.sup.Status().Running {
+		if len(st.Assignments) == 0 {
+			s.sup.Stop()
+		} else if st.Config.CorePath != "" {
+			if _, err := s.applyRuntimeLocked(ctx, st, true); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return map[string]any{
@@ -163,7 +178,7 @@ func (s *Service) cmdRemoveSubscription(ctx context.Context, args map[string]any
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.store.Load()
+	st, err := s.loadStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +196,7 @@ func (s *Service) cmdRemoveSubscription(ctx context.Context, args map[string]any
 	}
 	st.Subscriptions = kept
 	reconcileAssignmentsWithNodes(&st)
-	if err := s.store.Save(st); err != nil {
+	if err := s.saveStateLocked(st); err != nil {
 		return nil, err
 	}
 	if s.sup.Status().Running {

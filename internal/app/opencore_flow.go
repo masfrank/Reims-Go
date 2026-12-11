@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -85,6 +86,7 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 	if err := a.requireWritableDataRoot(); err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
+	rotateMAC := strings.EqualFold(strings.TrimSpace(id.ROM), "rotate")
 	norm, err := opencore.NormalizeAndValidateSMBIOS(id)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
@@ -117,7 +119,24 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 	}
 
 	env := rt.BuildChildEnv(&cfgCopy, *active)
-	changed, err := opencore.PatchImageSMBIOS(ctx, ocPath, norm, active.QemuImgPath(), env)
+	var changed bool
+	if rotateMAC {
+		rom, rerr := opencore.GenerateROM()
+		if rerr != nil {
+			return opencore.SMBIOSIdentity{}, rerr
+		}
+		norm.ROM = rom
+		changed, err = opencore.PatchImageSMBIOSWithROM(ctx, ocPath, norm, active.QemuImgPath(), env)
+	} else if strings.TrimSpace(id.ROM) != "" {
+		_, canonROM, rerr := opencore.NormalizeROM(id.ROM)
+		if rerr != nil {
+			return opencore.SMBIOSIdentity{}, rerr
+		}
+		norm.ROM = canonROM
+		changed, err = opencore.PatchImageSMBIOSWithROM(ctx, ocPath, norm, active.QemuImgPath(), env)
+	} else {
+		changed, err = opencore.PatchImageSMBIOS(ctx, ocPath, norm, active.QemuImgPath(), env)
+	}
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
@@ -125,7 +144,15 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
-	if changed {
+	if err := opencore.WriteSavedSMBIOS(d.Directory, updated); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
+	if rotateMAC && updated.ROM != "" {
+		if err := reims.SaveVMGuestMAC(d.Directory, updated.ROM); err != nil {
+			return opencore.SMBIOSIdentity{}, err
+		}
+	}
+	if changed || rotateMAC {
 		modelLabel := updated.Model
 		if modelLabel == "" {
 			modelLabel = "default"
@@ -196,6 +223,9 @@ func (a *App) RotateVMHardwareIdentity(name, model string, rotateMAC bool) (open
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
+	if err := opencore.WriteSavedSMBIOS(d.Directory, updated); err != nil {
+		return opencore.SMBIOSIdentity{}, err
+	}
 	if rotateMAC && updated.ROM != "" {
 		if err := reims.SaveVMGuestMAC(d.Directory, updated.ROM); err != nil {
 			return opencore.SMBIOSIdentity{}, err
@@ -231,6 +261,12 @@ func (a *App) DeriveAccountVM(sourceName, cloneName, model string, proxyPort int
 		return opencore.SMBIOSIdentity{}, fmt.Errorf("invalid proxy port: %d", proxyPort)
 	}
 
+	if strings.TrimSpace(model) == "" {
+		if srcID, sErr := a.GetVMSMBIOS(sourceName); sErr == nil && strings.TrimSpace(srcID.Model) != "" {
+			model = srcID.Model
+		}
+	}
+
 	cloned, err := a.cloneVM(driver.BuiltinReimsMacOSDriverID, sourceName, cloneName)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
@@ -239,16 +275,31 @@ func (a *App) DeriveAccountVM(sourceName, cloneName, model string, proxyPort int
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
+	c, cerr := a.client()
+	if cerr != nil {
+		return opencore.SMBIOSIdentity{}, cerr
+	}
+	netOff := false
+	if serr := c.Set(a.baseCtx(), reims.SetOpts{Name: cloned.Name, Network: &netOff}, io.Discard, io.Discard); serr != nil {
+		return opencore.SMBIOSIdentity{}, serr
+	}
 	if cloned.Directory != "" {
+		sockPath := reims.VMUnixSocketPath(cloned.Directory, a.tempDir(), cloned.Name, "proxy.sock")
 		rec := reims.NetworkRecord{
-			Version:  1,
-			Mode:     "proxy",
-			GuestMAC: strings.ToLower(strings.TrimSpace(updated.ROM)),
+			Version:    1,
+			Mode:       "proxy",
+			SocketPath: sockPath,
+			GuestMAC:   strings.ToLower(strings.TrimSpace(updated.ROM)),
 		}
 		if err := reims.SaveNetworkRecord(cloned.Directory, rec); err != nil {
 			return opencore.SMBIOSIdentity{}, err
 		}
 		_ = os.Remove(filepath.Join(cloned.Directory, egressguard.StateFile))
+		if prep, perr := a.prep(cloned.Name); perr == nil {
+			if lerr := prep.ApplyGuestLang(a.baseCtx(), cloned.Directory, "en-US:0", false); lerr != nil {
+				return opencore.SMBIOSIdentity{}, lerr
+			}
+		}
 
 		unlock := a.lockGuestToolsVM(cloned.Name)
 		gtCfg, loadErr := guesttools.LoadOrCreateVMConfig(cloned.Directory, cloned.Name, a.vmSharedDir(cloned.Name), guesttools.DefaultPort)
@@ -256,6 +307,7 @@ func (a *App) DeriveAccountVM(sourceName, cloneName, model string, proxyPort int
 			gtCfg.DriverID = driver.BuiltinReimsMacOSDriverID
 			gtCfg.GuestTimezone = "egress"
 			gtCfg.HostDNSEnabled = false
+			gtCfg.ExpectedUUID = updated.UUID
 			loadErr = guesttools.SaveVMConfig(cloned.Directory, gtCfg)
 		}
 		unlock()
@@ -275,6 +327,9 @@ func (a *App) DeriveAccountVM(sourceName, cloneName, model string, proxyPort int
 			delete(perVM, "proxy_password")
 			delete(perVM, "relay_password")
 			perVM["override_enabled"] = true
+			if strings.TrimSpace(settingString(perVM, "proxy_host", "")) == "" {
+				perVM["proxy_host"] = "127.0.0.1"
+			}
 			perVM["proxy_port"] = proxyPort
 			perVM["egress_pin_ip"] = ""
 			if err := mgr.SetSettings(builtin.IDProxyBridge, a.normalizeVMKey(cloned.Name), perVM); err != nil {

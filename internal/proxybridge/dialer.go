@@ -11,7 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
@@ -106,20 +106,30 @@ func (d *Dialer) dialViaRelay(ctx context.Context, targetHost string, targetPort
 }
 
 func performHandshake(ctx context.Context, conn net.Conn, proxyType, user, pass, host string, port uint16) (net.Conn, error) {
-	var done atomic.Bool
+	var (
+		mu       sync.Mutex
+		finished bool
+	)
 	stopCancel := context.AfterFunc(ctx, func() {
-		if !done.Load() {
+		mu.Lock()
+		done := finished
+		mu.Unlock()
+		if !done {
 			_ = conn.SetDeadline(time.Now())
 			_ = conn.Close()
 		}
 	})
 	defer func() {
-		done.Store(true)
+		mu.Lock()
+		finished = true
+		mu.Unlock()
 		stopCancel()
 		_ = conn.SetDeadline(time.Time{})
 	}()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(dialTimeout))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -295,4 +305,11 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 		return c.r.Read(p)
 	}
 	return c.Conn.Read(p)
+}
+
+func (c *bufferedConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Conn.Close()
 }

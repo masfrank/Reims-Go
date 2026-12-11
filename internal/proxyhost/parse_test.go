@@ -168,3 +168,56 @@ func TestFetchSubscriptionURLRedactsTokensOnError(t *testing.T) {
 		t.Fatalf("FetchSubscriptionURL leaked query secret in error: %v", err)
 	}
 }
+
+func TestPhase6ParserEdgeCases(t *testing.T) {
+	ssUserPass := base64.RawURLEncoding.EncodeToString([]byte("aes-256-gcm:p+w/d"))
+	feed := strings.Join([]string{
+		"ss://" + ssUserPass + "@ss.example.com:8388/?plugin=obfs-local%3Bobfs%3Dhttp#US+Plus%20Node",
+		"trojan://user:pass%231@tr.example.com:443?sni=tr.example.com#TrojanColon",
+		"hy2://hyPass@hy.example.com?sni=hy.example.com#HyDefaultPort",
+	}, "\n")
+	nodes, _, err := ParseSubscription(feed)
+	if err != nil || len(nodes) != 3 {
+		t.Fatalf("ParseSubscription URI edge cases = (len=%d, err=%v)", len(nodes), err)
+	}
+	if nodes[0].Name != "US+Plus Node" || nodes[0].Password != "p+w/d" || nodes[0].Plugin != "obfs-local" {
+		t.Fatalf("SS edge case = %+v", nodes[0])
+	}
+	if nodes[1].Password != "user:pass#1" {
+		t.Fatalf("Trojan colon password = %q, want user:pass#1", nodes[1].Password)
+	}
+	if nodes[2].Port != 443 {
+		t.Fatalf("Hysteria2 default port = %d, want 443", nodes[2].Port)
+	}
+
+	yamlNumeric := `proxies:
+  - name: "NumericFields"
+    type: vless
+    server: num.example.com
+    port: 443
+    uuid: 12345678
+    reality-opts:
+      public-key: 99887766
+      short-id: 012345
+    ws-opts:
+      path: /ws
+      headers:
+        host: cdn.example.com
+`
+	ynodes, _, err := ParseSubscription(yamlNumeric)
+	if err != nil || len(ynodes) != 1 {
+		t.Fatalf("ParseSubscription YAML numeric = (len=%d, err=%v)", len(ynodes), err)
+	}
+	if ynodes[0].UUID != "12345678" || ynodes[0].RealityPublicKey != "99887766" || ynodes[0].RealityShortID != "012345" || ynodes[0].WSHost != "cdn.example.com" {
+		t.Fatalf("YAML numeric/leading-zero/lower-host = %+v", ynodes[0])
+	}
+
+	sbALPN := `{"outbounds":[{"type":"vless","tag":"US-SB","server":"sb.example.com","server_port":443,"uuid":"u-sb","tls":{"enabled":true,"server_name":"sb.example.com","alpn":["h2","http/1.1"]},"transport":{"type":"ws","path":"/p","headers":{"host":"edge.example.com"}}}]}`
+	snodes, _, err := ParseSubscription(sbALPN)
+	if err != nil || len(snodes) != 1 {
+		t.Fatalf("ParseSubscription sing-box ALPN = (len=%d, err=%v)", len(snodes), err)
+	}
+	if len(snodes[0].ALPN) != 2 || snodes[0].ALPN[0] != "h2" || snodes[0].WSHost != "edge.example.com" {
+		t.Fatalf("sing-box ALPN/lower-host = %+v", snodes[0])
+	}
+}

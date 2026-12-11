@@ -1,8 +1,10 @@
 package quarantine
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestValidateCategoriesAndSafeTargets(t *testing.T) {
@@ -93,5 +95,31 @@ func TestLedgerQuarantineAndRestoreLifecycle(t *testing.T) {
 	reloaded, err := LoadLedger(dir)
 	if err != nil || len(reloaded.Batches) != 1 || reloaded.Batches[0].Status != "restored" {
 		t.Fatalf("LoadLedger after Save = (%+v, %v)", reloaded, err)
+	}
+}
+
+func TestPhase6TargetAllowlistAndRuneSafeBounds(t *testing.T) {
+	if IsSafeRelativeTarget(".claude/todos") || IsSafeRelativeTarget(".claude/todos/sub") {
+		t.Fatal("~/.claude/todos must be excluded from quarantine allowlist")
+	}
+	for _, okPath := range []string{
+		".claude/statsig",
+		"Library/Caches/com.apple.Safari",
+		"Library/Containers/com.apple.Safari/Data/Library/Caches",
+		"Library/Caches/com.microsoft.edgemac",
+		"Library/Caches/com.brave.Browser",
+	} {
+		if !IsSafeRelativeTarget(okPath) {
+			t.Fatalf("expected %q to be in safe quarantine allowlist", okPath)
+		}
+	}
+	rec := SanitizeReceipt(QuarantineReceipt{
+		JobID:   "job-utf8",
+		BatchID: "q-20261211-0001",
+		Status:  "failed",
+		Error:   strings.Repeat("中", 210),
+	}, time.Now())
+	if !utf8.ValidString(rec.Error) || len([]rune(rec.Error)) != 200 {
+		t.Fatalf("SanitizeReceipt truncated UTF-8 unsafely: runes=%d valid=%v", len([]rune(rec.Error)), utf8.ValidString(rec.Error))
 	}
 }

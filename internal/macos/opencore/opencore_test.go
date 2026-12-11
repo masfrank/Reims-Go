@@ -415,3 +415,36 @@ func TestPatchRealOpenCoreCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestSMBIOSWeekLookupAndMLBChecksumValidation(t *testing.T) {
+	if strings.Contains(smbiosWeekLookup, "S") {
+		t.Fatalf("smbiosWeekLookup must not contain 'S': %q", smbiosWeekLookup)
+	}
+	spec := lookupSMBIOSModel("iMac20,1")
+	for week := 23; week <= 26; week++ {
+		serial, err := formatAppleSerial(spec, 2021, week, 123)
+		if err != nil {
+			t.Fatalf("formatAppleSerial week %d: %v", week, err)
+		}
+		if _, err := generateMLBForSerial(spec, serial); err != nil {
+			t.Fatalf("generateMLBForSerial(%s week %d): %v", serial, week, err)
+		}
+	}
+	id, err := GenerateSMBIOS("iMac20,1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NormalizeAndValidateSMBIOS(id); err != nil {
+		t.Fatalf("valid generated SMBIOS failed validation: %v", err)
+	}
+	bad := id
+	last := bad.MLB[len(bad.MLB)-1]
+	if last == '0' {
+		bad.MLB = bad.MLB[:len(bad.MLB)-1] + "1"
+	} else {
+		bad.MLB = bad.MLB[:len(bad.MLB)-1] + "0"
+	}
+	if _, err := NormalizeAndValidateSMBIOS(bad); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("expected MLB checksum rejection, got %v", err)
+	}
+}

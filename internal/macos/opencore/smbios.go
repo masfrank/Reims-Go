@@ -52,7 +52,7 @@ const (
 	smbiosBase34     = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 	smbiosYearCodes  = "CDFGHJKLMNPQRSTVWXYZ"
 	smbiosWeekCodes  = "0123456789CDFGHJKLMNPQRTVWX123456789CDFGHJKLMNPQRTVWXY"
-	smbiosWeekLookup = "123456789CDFGHJKLMNPQRSTVWXYZ"
+	smbiosWeekLookup = "123456789CDFGHJKLMNPQRTVWXY"
 	smbiosSecondHalf = "DGJLNQSVXZ"
 	smbiosLineReprMx = 1155
 	smbiosLineMax    = 3399
@@ -61,10 +61,10 @@ const (
 var (
 	mlbBlock1 = []string{
 		"200", "600", "403", "404", "405", "303", "108", "207", "609", "501", "306", "102", "701",
-		"301", "501", "101", "300", "130", "100", "270", "310", "902", "104", "401", "902", "500",
+		"301", "101", "300", "130", "100", "270", "310", "902", "104", "401", "500",
 		"700", "802",
 	}
-	mlbBlock2 = []string{"GU", "4N", "J9", "QX", "OP", "CD", "GU"}
+	mlbBlock2 = []string{"GU", "4N", "J9", "QX", "OP", "CD"}
 	mlbBlock3 = []string{"1H", "1M", "AD", "1F", "A8", "UE", "JA", "JC", "8C", "CB", "FB"}
 )
 
@@ -262,6 +262,9 @@ func NormalizeAndValidateSMBIOS(in SMBIOSIdentity) (SMBIOSIdentity, error) {
 	}
 	if (len(out.MLB) != 17 && len(out.MLB) != 13) || !isASCIIAlphaNum(out.MLB) {
 		return SMBIOSIdentity{}, fmt.Errorf("MLB must be 13 or 17 alphanumeric characters")
+	}
+	if len(out.MLB) == 17 && !MLBChecksumOK(out.MLB) {
+		return SMBIOSIdentity{}, fmt.Errorf("MLB checksum is invalid")
 	}
 	rawUUID := strings.ReplaceAll(strings.TrimSpace(in.UUID), "-", "")
 	if len(rawUUID) != 32 || !isASCIIHex(rawUUID) {

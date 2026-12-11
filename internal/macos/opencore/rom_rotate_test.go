@@ -1,8 +1,11 @@
 package opencore
 
 import (
+	"context"
 	"encoding/base64"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -85,5 +88,54 @@ func TestPatchSMBIOSWithROMReplacesAndInserts(t *testing.T) {
 	raw, _, _ := NormalizeROM(rom)
 	if !strings.Contains(string(inserted), "<data>"+base64.StdEncoding.EncodeToString(raw)+"</data>") {
 		t.Fatalf("inserted plist missing encoded ROM")
+	}
+}
+
+func TestSavedSMBIOSSidecarReplayAndROMOUIFilter(t *testing.T) {
+	for i := 0; i < 64; i++ {
+		rom, err := GenerateROM()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _, err := NormalizeROM(rom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blockedVirtualROMOUIs[[3]byte{raw[0], raw[1], raw[2]}] {
+			t.Fatalf("GenerateROM emitted blocked OUI: %s", rom)
+		}
+		if (raw[3] == 0 && raw[4] == 0 && raw[5] == 0) || (raw[3] == 0xff && raw[4] == 0xff && raw[5] == 0xff) {
+			t.Fatalf("GenerateROM emitted degenerate tail: %s", rom)
+		}
+	}
+
+	dir := t.TempDir()
+	rawImg := buildSyntheticRawOpenCore(t, []byte(sampleConfigPlist))
+	ocPath := filepath.Join(dir, "opencore.img")
+	if err := os.WriteFile(ocPath, rawImg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := GenerateSMBIOS("iMac20,1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.ROM, err = GenerateROM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSavedSMBIOS(dir, saved); err != nil {
+		t.Fatalf("WriteSavedSMBIOS: %v", err)
+	}
+	loaded, ok := ReadSavedSMBIOS(dir)
+	if !ok || loaded.Serial != saved.Serial || loaded.MLB != saved.MLB || loaded.UUID != saved.UUID || loaded.ROM != saved.ROM {
+		t.Fatalf("ReadSavedSMBIOS = (%+v, %v), want %+v", loaded, ok, saved)
+	}
+	changed, err := ReplaySavedSMBIOS(context.Background(), dir, "", nil)
+	if err != nil || !changed {
+		t.Fatalf("ReplaySavedSMBIOS = (%v, %v), want (true, nil)", changed, err)
+	}
+	after, err := ReadImageSMBIOS(ocPath)
+	if err != nil || after.Serial != saved.Serial || after.ROM != saved.ROM {
+		t.Fatalf("ReadImageSMBIOS after replay = (%+v, %v)", after, err)
 	}
 }

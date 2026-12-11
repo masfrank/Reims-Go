@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildTargetManifest, parseBuildArgs, sidecarBinaryName } from './build-proxy-host-plugin.mjs'
+import { buildTargetManifest, defaultOutZipName, parseBuildArgs, sidecarBinaryName } from './build-proxy-host-plugin.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -27,10 +27,24 @@ test('buildTargetManifest updates entry.sidecar cleanly from canonical plugin.js
 })
 
 test('parseBuildArgs parses flags and rejects unknown arguments', () => {
-  const parsed = parseBuildArgs(['--stage-only', '--goos', 'linux', '--goarch', 'amd64', '--out', 'custom.zip'])
+  const parsed = parseBuildArgs(['--stage-only', '--goos', 'linux', '--goarch', 'amd64', '--out', 'custom.zip', '--packer', 'dist/reims-go.exe'])
   assert.equal(parsed.stageOnly, true)
   assert.equal(parsed.goos, 'linux')
   assert.equal(parsed.goarch, 'amd64')
   assert.equal(parsed.outZip, 'custom.zip')
+  assert.equal(parsed.packer, 'dist/reims-go.exe')
   assert.throws(() => parseBuildArgs(['--unknown-flag']))
+})
+
+test('defaultOutZipName uses manifest version instead of hardcoded 1.0.0', () => {
+  const raw = fs.readFileSync(path.join(repoRoot, 'plugins', 'proxy-host', 'plugin.json'), 'utf8')
+  const canonicalVer = JSON.parse(raw).version
+  assert.equal(
+    defaultOutZipName(raw, 'windows', 'amd64'),
+    `reims.proxy.host-${canonicalVer}-windows-amd64.zip`
+  )
+  assert.equal(
+    defaultOutZipName(JSON.stringify({ version: '2.3.4' }), 'linux', 'arm64'),
+    'reims.proxy.host-2.3.4-linux-arm64.zip'
+  )
 })

@@ -173,8 +173,12 @@ func writeMihomoProxy(b *bytes.Buffer, outName string, n ProxyNode) {
 	if n.SkipCertVerify {
 		b.WriteString("    skip-cert-verify: true\n")
 	}
-	if n.Fingerprint != "" {
-		fmt.Fprintf(b, "    client-fingerprint: %s\n", strconv.Quote(n.Fingerprint))
+	fp := strings.TrimSpace(n.Fingerprint)
+	if fp == "" && n.RealityPublicKey != "" {
+		fp = "chrome"
+	}
+	if fp != "" {
+		fmt.Fprintf(b, "    client-fingerprint: %s\n", strconv.Quote(fp))
 	}
 	if len(n.ALPN) > 0 {
 		b.WriteString("    alpn:\n")
@@ -210,8 +214,8 @@ func writeMihomoProxy(b *bytes.Buffer, outName string, n ProxyNode) {
 
 func generateSingBoxConfig(assignments []VMAssignment, nodes map[string]ProxyNode, redact bool) ([]byte, error) {
 	inbounds := make([]map[string]any, 0, len(assignments))
-	outbounds := make([]map[string]any, 0, len(assignments)+1)
-	rules := make([]map[string]any, 0, len(assignments))
+	outbounds := make([]map[string]any, 0, len(assignments))
+	rules := make([]map[string]any, 0, len(assignments)+1)
 
 	for i, a := range assignments {
 		inTag := fmt.Sprintf("in-vm-%d", i+1)
@@ -229,12 +233,13 @@ func generateSingBoxConfig(assignments []VMAssignment, nodes map[string]ProxyNod
 		outbounds = append(outbounds, buildSingBoxOutbound(outTag, n))
 		rules = append(rules, map[string]any{
 			"inbound":  []string{inTag},
+			"action":   "route",
 			"outbound": outTag,
 		})
 	}
-	outbounds = append(outbounds, map[string]any{
-		"type": "block",
-		"tag":  "block",
+	rules = append(rules, map[string]any{
+		"network": []string{"tcp", "udp"},
+		"action":  "reject",
 	})
 
 	doc := map[string]any{
@@ -243,7 +248,6 @@ func generateSingBoxConfig(assignments []VMAssignment, nodes map[string]ProxyNod
 		"outbounds": outbounds,
 		"route": map[string]any{
 			"rules": rules,
-			"final": "block",
 		},
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
@@ -316,7 +320,8 @@ func buildSingBoxOutbound(tag string, n ProxyNode) map[string]any {
 		}
 	}
 
-	if n.TLS || n.RealityPublicKey != "" {
+	supportsTLS := n.Protocol != "ss" && n.Protocol != "socks5"
+	if supportsTLS && (n.TLS || n.RealityPublicKey != "") {
 		tlsObj := map[string]any{"enabled": true}
 		if n.SNI != "" {
 			tlsObj["server_name"] = n.SNI
@@ -327,10 +332,14 @@ func buildSingBoxOutbound(tag string, n ProxyNode) map[string]any {
 		if len(n.ALPN) > 0 {
 			tlsObj["alpn"] = n.ALPN
 		}
-		if n.Fingerprint != "" {
+		fp := strings.TrimSpace(n.Fingerprint)
+		if fp == "" && n.RealityPublicKey != "" {
+			fp = "chrome"
+		}
+		if fp != "" {
 			tlsObj["utls"] = map[string]any{
 				"enabled":     true,
-				"fingerprint": n.Fingerprint,
+				"fingerprint": fp,
 			}
 		}
 		if n.RealityPublicKey != "" {

@@ -20,17 +20,28 @@ type EnvAlignPolicy struct {
 	TargetTimezone        string
 	TargetLocale          string
 	TargetLanguages       []string
+	Country               string
+	Measurement           string
+	TemperatureUnit       string
+	CollationOrder        string
+	HasForce24H           bool
+	Force24HourTime       bool
 	AuditIntervalSec      int
+	AuditDisabled         bool
 }
 
 type vmEnvGuardState struct {
-	policy       EnvAlignPolicy
-	auditSeq     uint64
-	lastAudit    *guestenv.GuestTelemetry
-	lastAuditSeq uint64
-	auditNotify  chan struct{}
-	pendingJob   *QuarantineJob
-	jobWaiters   map[string]chan quarantine.QuarantineReceipt
+	policy           EnvAlignPolicy
+	auditSeq         uint64
+	lastAudit        *guestenv.GuestTelemetry
+	lastAuditSeq     uint64
+	auditNotify      chan struct{}
+	pendingJob       *QuarantineJob
+	jobWaiters       map[string]chan quarantine.QuarantineReceipt
+	lastScrubKind    ClipKind
+	lastScrubHash    string
+	lastScrubPayload ClipPayload
+	lastScrubChanged bool
 }
 
 type envGuardStore struct {
@@ -153,10 +164,16 @@ func (s *Server) handleEnvAudit(w http.ResponseWriter, r *http.Request) {
 	if cur := s.vms[vm.key]; cur != nil && cur.token == vm.token {
 		st := s.envGuard.stateFor(vm.key, true)
 		st.lastAudit = &clean
-		st.lastAuditSeq = st.auditSeq
-		if st.auditNotify != nil {
-			close(st.auditNotify)
-			st.auditNotify = make(chan struct{})
+		if clean.AuditSeq == 0 || clean.AuditSeq >= st.auditSeq {
+			if clean.AuditSeq > 0 {
+				st.lastAuditSeq = clean.AuditSeq
+			} else {
+				st.lastAuditSeq = st.auditSeq
+			}
+			if st.auditNotify != nil {
+				close(st.auditNotify)
+				st.auditNotify = make(chan struct{})
+			}
 		}
 		fn = s.envGuard.onEnvAudit
 	}
@@ -168,7 +185,7 @@ func (s *Server) handleEnvAudit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (s *Server) buildConfigPayload(vm *registeredVM, policy ClipboardPolicy) map[string]any {
+func (s *Server) buildConfigPayloadLocked(vm *registeredVM, policy ClipboardPolicy) map[string]any {
 	st := s.envGuard.stateFor(vm.key, false)
 	var env EnvAlignPolicy
 	var auditSeq uint64
@@ -186,20 +203,27 @@ func (s *Server) buildConfigPayload(vm *registeredVM, policy ClipboardPolicy) ma
 		langs = strings.Join(env.TargetLanguages, ",")
 	}
 	interval := env.AuditIntervalSec
-	if interval == 0 {
+	if env.AuditDisabled {
+		interval = 0
+	} else if interval == 0 {
 		interval = 300
 	}
-	return map[string]any{
+	payload := map[string]any{
 		"vm":                       vm.name,
 		"window_report_generation": vm.windowReportGen,
 		"prevent_sleep":            vm.preventSleep,
 		"webdav_drop_path":         "/dav-drop/" + vm.name + "/",
-		"host_dns_enabled":         vm.hostDNSEnabled,
+		"host_dns_enabled":         vm.hostDNSEnabled && !env.ProxyIsolated,
 		"timezone":                 tz,
+		"env_country":              strings.ToUpper(strings.TrimSpace(env.Country)),
 		"env_locale":               env.TargetLocale,
 		"env_languages":            langs,
+		"env_measurement":          strings.TrimSpace(env.Measurement),
+		"env_temperature":          strings.TrimSpace(env.TemperatureUnit),
+		"env_collation":            strings.TrimSpace(env.CollationOrder),
 		"env_audit_seq":            auditSeq,
 		"env_align_interval_sec":   interval,
+		"host_utc_unix":            time.Now().Unix(),
 		"quarantine_job_id":        qJob.JobID,
 		"quarantine_action":        qJob.Action,
 		"quarantine_batch_id":      qJob.BatchID,
@@ -213,8 +237,12 @@ func (s *Server) buildConfigPayload(vm *registeredVM, policy ClipboardPolicy) ma
 		"clipboard_max_bytes":      policy.MaxImageBytes,
 		"clipboard_sync_files":     policy.Enabled && policy.SyncFiles,
 		"clipboard_max_file_bytes": policy.MaxFileBytes,
-		"clipboard_upload_files":   policy.allowsGuestToHostFiles() && s.clipboardFileUploadsAvailable(),
+		"clipboard_upload_files":   policy.allowsGuestToHostFiles() && s.clipboardFileUploadsAvailableLocked(),
 	}
+	if env.HasForce24H {
+		payload["env_force_24h"] = env.Force24HourTime
+	}
+	return payload
 }
 
 func resolveConfigTimezone(setting string, env EnvAlignPolicy) string {

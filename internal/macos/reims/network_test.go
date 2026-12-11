@@ -194,4 +194,17 @@ func TestVMUnixSocketPathLengthGuard(t *testing.T) {
 	if len(got2) > 100 {
 		t.Fatalf("double-long fallback path = %q (len %d > 100)", got2, len(got2))
 	}
+
+	// Updating mode without specifying GuestMAC preserves existing.GuestMAC.
+	dir2 := t.TempDir()
+	if err := SaveNetworkRecord(dir2, NetworkRecord{Version: 1, Mode: "bridge", GuestMAC: "02:aa:bb:cc:dd:ee"}); err != nil {
+		t.Fatalf("SaveNetworkRecord(dir2 initial): %v", err)
+	}
+	if err := SaveNetworkRecord(dir2, NetworkRecord{Version: 1, Mode: "proxy", SocketPath: filepath.Join(dir2, "proxy.sock")}); err != nil {
+		t.Fatalf("SaveNetworkRecord(dir2 update): %v", err)
+	}
+	rec2, err := ReadNetworkRecord(dir2)
+	if err != nil || rec2.Mode != "proxy" || rec2.GuestMAC != "02:aa:bb:cc:dd:ee" {
+		t.Fatalf("expected existing GuestMAC preserved, got (%+v, %v)", rec2, err)
+	}
 }

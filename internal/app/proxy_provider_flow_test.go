@@ -2,12 +2,22 @@ package app
 
 import (
 	"context"
+	"encoding/binary"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
+	"github.com/miekg/dns"
 )
 
 func registerMockProxyProviderPlugin(t *testing.T, mgr *plugin.Manager, handler func(cmd string, args map[string]any) (any, error)) {
@@ -30,6 +40,12 @@ func registerMockProxyProviderPlugin(t *testing.T, mgr *plugin.Manager, handler 
 				Title: plugin.LocalizedText{EnUS: "Resolve"},
 			}, func(_ context.Context, args map[string]any) (any, error) {
 				return handler("resolve_vm_proxy", args)
+			})
+			sc.Registry().RegisterCommand(sc, plugin.CommandContribution{
+				ID:    "stop_core",
+				Title: plugin.LocalizedText{EnUS: "Stop"},
+			}, func(_ context.Context, args map[string]any) (any, error) {
+				return handler("stop_core", args)
 			})
 			return nil
 		},
@@ -180,6 +196,204 @@ func TestResolveProxyRuntimeConfigWithExternalProxyProvider(t *testing.T) {
 		})
 		if _, err := app.resolveProxyRuntimeConfig("vm-remote"); err == nil || !strings.Contains(err.Error(), "non-loopback") {
 			t.Fatalf("expected non-loopback rejection, got %v", err)
+		}
+	})
+}
+
+func startAppMockSOCKS5(t *testing.T) (string, int) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(src net.Conn) {
+				defer src.Close()
+				var h [2]byte
+				if _, err := io.ReadFull(src, h[:]); err != nil || h[0] != 0x05 {
+					return
+				}
+				m := make([]byte, h[1])
+				_, _ = io.ReadFull(src, m)
+				_, _ = src.Write([]byte{0x05, 0x00})
+				var req [4]byte
+				if _, err := io.ReadFull(src, req[:]); err != nil {
+					return
+				}
+				var host string
+				switch req[3] {
+				case 0x01:
+					var b [4]byte
+					_, _ = io.ReadFull(src, b[:])
+					host = netip.AddrFrom4(b).String()
+				case 0x03:
+					var l [1]byte
+					_, _ = io.ReadFull(src, l[:])
+					db := make([]byte, l[0])
+					_, _ = io.ReadFull(src, db)
+					host = string(db)
+				default:
+					return
+				}
+				var pb [2]byte
+				_, _ = io.ReadFull(src, pb[:])
+				port := binary.BigEndian.Uint16(pb[:])
+				dst, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+				if err != nil {
+					return
+				}
+				defer dst.Close()
+				_, _ = src.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+				var p sync.WaitGroup
+				p.Add(2)
+				go func() { defer p.Done(); _, _ = io.Copy(dst, src); _ = dst.Close() }()
+				go func() { defer p.Done(); _, _ = io.Copy(src, dst); _ = src.Close() }()
+				p.Wait()
+			}(c)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		wg.Wait()
+	})
+	h, pStr, _ := net.SplitHostPort(ln.Addr().String())
+	p, _ := strconv.Atoi(pStr)
+	return h, p
+}
+
+func TestStopCoreAndApproveVMProxyExitHardening(t *testing.T) {
+	t.Run("stop_core stops provider-bound bridge without respawning core", func(t *testing.T) {
+		app, mgr := newTestProxyPluginApp(t)
+		_ = mgr.SetSettings(builtin.IDProxyBridge, "", map[string]any{
+			"egress_gate_mode": "off",
+			"proxy_host":       "127.0.0.1",
+			"proxy_port":       7890,
+		})
+		var coreRunning atomic.Bool
+		coreRunning.Store(true)
+		var autoStarts atomic.Int32
+		registerMockProxyProviderPlugin(t, mgr, func(cmd string, args map[string]any) (any, error) {
+			if cmd == "stop_core" {
+				coreRunning.Store(false)
+				return map[string]any{"running": false}, nil
+			}
+			if allow, _ := args["allow_auto_start"].(bool); allow && !coreRunning.Load() {
+				autoStarts.Add(1)
+			}
+			return map[string]any{
+				"assigned":     true,
+				"vm":           args["vm"],
+				"proxy_type":   "socks5",
+				"proxy_host":   "127.0.0.1",
+				"proxy_port":   17899,
+				"core_running": coreRunning.Load(),
+			}, nil
+		})
+		vmName := "vm-stop-core"
+		cfg, err := app.resolveProxyRuntimeConfig(vmName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.ensureProxyBridgeWithOptions(vmName, "", "", "06:8a:4c:22:33:44", shortProxySockPath(t), cfg, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.invokePluginCommandWithSync(mgr, "community.proxy.provider", "stop_core", nil); err != nil {
+			t.Fatal(err)
+		}
+		app.proxyMu.Lock()
+		bridgeAfter := app.proxyBridges[normalizeVMMapKey(vmName)]
+		app.proxyMu.Unlock()
+		if bridgeAfter == nil {
+			t.Fatal("expected provider-bound bridge to remain registered with revoked gate")
+		}
+		if blocked, reason := bridgeAfter.GateStatus(); !blocked || reason != "external_proxy_stopped" {
+			t.Fatalf("expected bridge gate blocked after stop_core, got (%v, %q)", blocked, reason)
+		}
+		if autoStarts.Load() != 0 {
+			t.Fatalf("stop_core triggered %d unwanted core auto-starts", autoStarts.Load())
+		}
+	})
+
+	t.Run("ApproveVMProxyExit rejects failed DNS and manual pin mismatch", func(t *testing.T) {
+		app, mgr := newTestProxyPluginApp(t)
+		sh, sp := startAppMockSOCKS5(t)
+
+		var failDNS atomic.Bool
+		failDNS.Store(true)
+		dnsLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = dnsLn.Close() })
+		go func() {
+			for {
+				c, err := dnsLn.Accept()
+				if err != nil {
+					return
+				}
+				go func(conn net.Conn) {
+					defer conn.Close()
+					var lb [2]byte
+					if _, err := io.ReadFull(conn, lb[:]); err != nil {
+						return
+					}
+					qb := make([]byte, binary.BigEndian.Uint16(lb[:]))
+					if _, err := io.ReadFull(conn, qb); err != nil {
+						return
+					}
+					var q dns.Msg
+					_ = q.Unpack(qb)
+					resp := new(dns.Msg)
+					resp.SetReply(&q)
+					if failDNS.Load() {
+						resp.Rcode = dns.RcodeServerFailure
+					} else {
+						resp.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP("198.51.100.44")}}
+					}
+					wire, _ := resp.Pack()
+					out := make([]byte, 2+len(wire))
+					binary.BigEndian.PutUint16(out[:2], uint16(len(wire)))
+					copy(out[2:], wire)
+					_, _ = conn.Write(out)
+				}(c)
+			}
+		}()
+
+		geoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"ip":"198.51.100.44","country_code":"US","timezone":{"id":"America/Los_Angeles"}}`)
+		}))
+		t.Cleanup(geoSrv.Close)
+
+		vmName := "vm-approve"
+		app.rememberProxyVMDir(vmName, t.TempDir())
+		app.egressProbeEndpoints = []string{geoSrv.URL}
+		_ = mgr.SetSettings(builtin.IDProxyBridge, "", map[string]any{
+			"proxy_type":       "socks5",
+			"proxy_host":       sh,
+			"proxy_port":       sp,
+			"dns_mode":         "proxy_tcp",
+			"upstream_dns":     dnsLn.Addr().String(),
+			"egress_gate_mode": "enforce",
+		})
+		if _, err := app.ApproveVMProxyExit(vmName); err == nil {
+			t.Fatal("expected ApproveVMProxyExit to fail when DNS probe fails")
+		}
+
+		failDNS.Store(false)
+		_ = mgr.SetSettings(builtin.IDProxyBridge, "", map[string]any{
+			"egress_pin_ip": "203.0.113.99",
+		})
+		if _, err := app.ApproveVMProxyExit(vmName); err == nil {
+			t.Fatal("expected ApproveVMProxyExit to fail when manual egress_pin_ip mismatches exit IP")
 		}
 	})
 }

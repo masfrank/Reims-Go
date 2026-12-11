@@ -11,6 +11,19 @@ export function sidecarBinaryName(goos = process.platform === 'win32' ? 'windows
   return goos === 'windows' ? 'reims-proxy-host.exe' : 'reims-proxy-host'
 }
 
+export function defaultOutZipName(rawManifest, goos, goarch) {
+  let version = '1.0.0'
+  try {
+    const manifest = JSON.parse(rawManifest)
+    if (manifest && typeof manifest.version === 'string' && manifest.version.trim()) {
+      version = manifest.version.trim()
+    }
+  } catch (err) {
+    throw new Error(`Invalid plugin.json manifest: ${err.message}`)
+  }
+  return `reims.proxy.host-${version}-${goos}-${goarch}.zip`
+}
+
 export function buildTargetManifest(rawManifest, goos) {
   const manifest = JSON.parse(rawManifest)
   manifest.entry = {
@@ -25,6 +38,7 @@ export function parseBuildArgs(argv) {
     stageOnly: false,
     outZip: '',
     stageDir: '',
+    packer: '',
     goos: process.platform === 'win32' ? 'windows' : process.platform,
     goarch: process.arch === 'arm64' ? 'arm64' : 'amd64',
   }
@@ -36,6 +50,8 @@ export function parseBuildArgs(argv) {
       opts.outZip = argv[++i]
     } else if (arg === '--stage-dir' && i + 1 < argv.length) {
       opts.stageDir = argv[++i]
+    } else if (arg === '--packer' && i + 1 < argv.length) {
+      opts.packer = argv[++i]
     } else if (arg === '--goos' && i + 1 < argv.length) {
       opts.goos = argv[++i]
     } else if (arg === '--goarch' && i + 1 < argv.length) {
@@ -66,19 +82,19 @@ export function buildProxyHostPlugin(repoRoot = DEFAULT_REPO_ROOT, opts = parseB
   const srcRoot = path.join(repoRoot, 'plugins', 'proxy-host')
   const runBase = path.join(repoRoot, '.debug', 'runs', 'proxy-host-plugin')
   const stageDir = opts.stageDir ? path.resolve(opts.stageDir) : path.join(runBase, 'stage')
-  const outZip = opts.outZip ? path.resolve(opts.outZip) : path.join(runBase, `reims.proxy.host-1.0.0-${opts.goos}-${opts.goarch}.zip`)
+  const manifestRaw = fs.readFileSync(path.join(srcRoot, 'plugin.json'), 'utf8')
+  const outZip = opts.outZip ? path.resolve(opts.outZip) : path.join(runBase, defaultOutZipName(manifestRaw, opts.goos, opts.goarch))
 
   fs.rmSync(stageDir, { recursive: true, force: true })
   copyTree(srcRoot, stageDir)
 
-  const manifestRaw = fs.readFileSync(path.join(srcRoot, 'plugin.json'), 'utf8')
   fs.writeFileSync(path.join(stageDir, 'plugin.json'), buildTargetManifest(manifestRaw, opts.goos), 'utf8')
 
   const binPath = path.join(stageDir, 'bin', sidecarBinaryName(opts.goos))
   fs.mkdirSync(path.dirname(binPath), { recursive: true })
 
   const env = { ...process.env, GOOS: opts.goos, GOARCH: opts.goarch }
-  execFileSync('go', ['build', '-o', binPath, './cmd/reims-proxy-host'], {
+  execFileSync('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', binPath, './cmd/reims-proxy-host'], {
     cwd: repoRoot,
     env,
     stdio: 'inherit',
@@ -86,10 +102,17 @@ export function buildProxyHostPlugin(repoRoot = DEFAULT_REPO_ROOT, opts = parseB
 
   if (!opts.stageOnly) {
     fs.mkdirSync(path.dirname(outZip), { recursive: true })
-    execFileSync('go', ['run', '.', 'plugin', 'pack', '--out', outZip, stageDir], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    })
+    if (opts.packer) {
+      execFileSync(path.resolve(opts.packer), ['plugin', 'pack', '--out', outZip, stageDir], {
+        cwd: repoRoot,
+        stdio: 'inherit',
+      })
+    } else {
+      execFileSync('go', ['run', '.', 'plugin', 'pack', '--out', outZip, stageDir], {
+        cwd: repoRoot,
+        stdio: 'inherit',
+      })
+    }
   }
   return { stageDir, binPath, outZip: opts.stageOnly ? '' : outZip }
 }
@@ -98,7 +121,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const parsed = parseBuildArgs(process.argv.slice(2))
     if (parsed.help) {
-      console.log('Usage: node scripts/build-proxy-host-plugin.mjs [--stage-only] [--stage-dir dir] [--out file.zip] [--goos os] [--goarch arch]')
+      console.log('Usage: node scripts/build-proxy-host-plugin.mjs [--stage-only] [--stage-dir dir] [--out file.zip] [--goos os] [--goarch arch] [--packer exe]')
     } else {
       const res = buildProxyHostPlugin(DEFAULT_REPO_ROOT, parsed)
       console.log(`[proxy-host-plugin] staged=${res.stageDir}${res.outZip ? ` zip=${res.outZip}` : ''}`)

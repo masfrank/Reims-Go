@@ -243,6 +243,7 @@ func (a *App) forgetVM(key string) {
 	if parsed && ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		a.stopPacketBridge(name)
 		a.stopProxyBridge(name)
+		a.forgetVMEgressState(name)
 	}
 	a.forgetComputerUseOwnedVM(key)
 	a.clearVMActivity(key)
