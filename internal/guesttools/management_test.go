@@ -42,7 +42,7 @@ func TestManagementRejectsLegacyBeforeOpeningOrReplacingEndpoints(t *testing.T) 
 		for _, open := range []func() error{
 			func() error { _, err := srv.EnsureManagementNetwork(bad); return err },
 			func() error {
-				_, err := newManagementRelay(tc.outSock, tc.inSock, tc.outPort, tc.inPort, dir, "unused", nil)
+				_, err := newManagementRelay(tc.outSock, tc.inSock, tc.outPort, tc.inPort, dir, "unused", nil, false)
 				return err
 			},
 		} {
@@ -185,7 +185,7 @@ func TestManagementRelayUnixAuth(t *testing.T) {
 		}
 		return nil
 	}
-	relay, err := newManagementRelay(outSock, inSock, 0, 0, dir, `C:\dummy\qemu.exe`, auth)
+	relay, err := newManagementRelay(outSock, inSock, 0, 0, dir, `C:\dummy\qemu.exe`, auth, false)
 	if err != nil {
 		t.Fatalf("newManagementRelay: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestManagementRelayUnixAuth(t *testing.T) {
 func TestManagementClosePreservesReplacementSockets(t *testing.T) {
 	dir := socketdir.New(t)
 	outSock, inSock := filepath.Join(dir, "o.sock"), filepath.Join(dir, "i.sock")
-	r, err := newManagementRelay(outSock, inSock, 0, 0, dir, "unused-qemu", nil)
+	r, err := newManagementRelay(outSock, inSock, 0, 0, dir, "unused-qemu", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,5 +297,37 @@ func TestManagementClosePreservesReplacementSockets(t *testing.T) {
 			t.Fatalf("旧中继关闭删除了新中继端点: %v", err)
 		}
 		conn.Close()
+	}
+}
+
+func TestIsolatedManagementFrameFilter(t *testing.T) {
+	arpFrame := make([]byte, 42)
+	binary.BigEndian.PutUint16(arpFrame[12:14], 0x0806)
+	if !isAllowedIsolatedManagementFrame(arpFrame) {
+		t.Fatal("expected ARP frame allowed in isolated management relay")
+	}
+
+	makeIPv4Frame := func(srcIP [4]byte, proto byte, srcPort uint16) []byte {
+		f := make([]byte, 14+20+8)
+		binary.BigEndian.PutUint16(f[12:14], 0x0800)
+		ip := f[14:]
+		ip[0] = 0x45
+		ip[9] = proto
+		copy(ip[12:16], srcIP[:])
+		copy(ip[16:20], []byte{10, 0, 2, 15})
+		binary.BigEndian.PutUint16(ip[20:22], srcPort)
+		return f
+	}
+	if !isAllowedIsolatedManagementFrame(makeIPv4Frame([4]byte{10, 0, 2, 2}, 6, 19847)) {
+		t.Fatal("expected 10.0.2.2 TCP frame allowed for Guest Tools host agent")
+	}
+	for _, blocked := range [][]byte{
+		makeIPv4Frame([4]byte{10, 0, 2, 2}, 17, 53),
+		makeIPv4Frame([4]byte{10, 0, 2, 3}, 17, 53),
+		makeIPv4Frame([4]byte{1, 1, 1, 1}, 6, 443),
+	} {
+		if isAllowedIsolatedManagementFrame(blocked) {
+			t.Fatal("expected SLIRP DNS / external IP frame dropped in proxy isolation mode")
+		}
 	}
 }

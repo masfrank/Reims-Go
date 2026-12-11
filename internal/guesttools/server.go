@@ -110,8 +110,9 @@ type VMConfig struct {
 	ManagementOutSock   string               `json:"management_out_sock,omitempty"`
 	ManagementInSock    string               `json:"management_in_sock,omitempty"`
 	// Runtime-only peer verification context for management relay connections (never persisted).
-	VMDir    string `json:"-"`
-	QEMUPath string `json:"-"`
+	VMDir        string `json:"-"`
+	QEMUPath     string `json:"-"`
+	IsolateProxy bool   `json:"-"`
 	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
 	// Persisted configuration stores drive letters only, never arbitrary host roots.
 	DriveRoots       map[string]string                          `json:"-"`

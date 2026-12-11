@@ -17,6 +17,7 @@ const (
 	dhcpMsgOffer      byte   = 2
 	dhcpMsgRequest    byte   = 3
 	dhcpMsgAck        byte   = 5
+	dhcpMsgInform     byte   = 8
 	dhcpLeaseDuration uint32 = 86400
 )
 
@@ -87,7 +88,7 @@ func handleDHCPFrame(frame []byte, gwMAC net.HardwareAddr) []byte {
 	switch msgType {
 	case dhcpMsgDiscover:
 		replyType = dhcpMsgOffer
-	case dhcpMsgRequest:
+	case dhcpMsgRequest, dhcpMsgInform:
 		replyType = dhcpMsgAck
 	default:
 		return nil
@@ -109,21 +110,27 @@ func handleDHCPFrame(frame []byte, gwMAC net.HardwareAddr) []byte {
 	pkt[2] = 6
 	copy(pkt[4:8], xid)
 	binary.BigEndian.PutUint16(pkt[10:12], flags)
-	copy(pkt[16:20], GuestIP.AsSlice())
-	copy(pkt[20:24], GatewayIP.AsSlice())
+	if msgType != dhcpMsgInform {
+		copy(pkt[16:20], GuestIP.AsSlice())
+		copy(pkt[20:24], GatewayIP.AsSlice())
+	}
 	copy(pkt[28:34], clientMAC)
 	binary.BigEndian.PutUint32(pkt[236:240], dhcpMagicCookie)
 	copy(pkt[240:], opts)
 
-	dstIP := BroadcastIP
-	dstMAC := net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
-	if flags&0x8000 == 0 && !(ciaddr[0] == 0 && ciaddr[1] == 0 && ciaddr[2] == 0 && ciaddr[3] == 0) {
-		dstIP = GuestIP
+	var dstIP4 [4]byte
+	var dstMAC net.HardwareAddr
+	if flags&0x8000 != 0 {
+		dstIP4 = [4]byte{255, 255, 255, 255}
+		dstMAC = net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+	} else if !(ciaddr[0] == 0 && ciaddr[1] == 0 && ciaddr[2] == 0 && ciaddr[3] == 0) {
+		copy(dstIP4[:], ciaddr)
 		dstMAC = net.HardwareAddr(clientMAC)
-	} else if flags&0x8000 == 0 {
+	} else {
+		dstIP4 = GuestIP.As4()
 		dstMAC = net.HardwareAddr(clientMAC)
 	}
-	return buildUDPv4EthernetFrame(gwMAC, dstMAC, GatewayIP.As4(), dstIP.As4(), 67, 68, pkt)
+	return buildUDPv4EthernetFrame(gwMAC, dstMAC, GatewayIP.As4(), dstIP4, 67, 68, pkt)
 }
 
 func parseDHCPMessageType(opts []byte) byte {

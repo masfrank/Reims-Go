@@ -25,15 +25,41 @@ export interface ManagedProxyRelayGroup {
 
 export interface ManagedProxyRouteHop {
   node_id?: string
+  direct?: boolean
   relay?: ManagedProxyRelayGroup
 }
 
 export interface ManagedProxyResolvedHop {
   node_id?: string
+  direct?: boolean
   relay?: ManagedProxyRelayGroup
   group_name?: string
   candidate_count?: number
   active_node_id?: string
+}
+
+export interface ManagedProxyVMState {
+  name: string
+  state: string
+  network_mode: string
+  has_override: boolean
+  dedicated_node?: string
+  uses_managed: boolean
+  exit_ip?: string
+  exit_country?: string
+}
+
+export interface ManagedProxyExitResult {
+  ip: string
+  country?: string
+  region?: string
+  city?: string
+  timezone?: string
+  asn?: string
+  org?: string
+  source?: string
+  observed_at?: number
+  endpoint?: string
 }
 
 export interface ManagedProxySource {
@@ -65,7 +91,9 @@ export interface ManagedProxyStatus {
   ready_stage: string
   active: boolean
   manually_stopped: boolean
+  proxy_plugin_enabled?: boolean
   port: number
+  endpoint?: string
   auto_port: boolean
   bind_physical_interface: boolean
   bound_interface: string
@@ -76,6 +104,7 @@ export interface ManagedProxyStatus {
   route_hops?: ManagedProxyResolvedHop[]
   route_error?: string
   vm_routes: Record<string, ManagedProxyVMRoute>
+  vm_states?: ManagedProxyVMState[]
   sources: ManagedProxySource[]
   bootstrap_dns: string
   last_error: string

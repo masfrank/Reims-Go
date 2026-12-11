@@ -82,7 +82,7 @@ export const ProxyEgressCard: React.FC<Props> = ({
     }
     pull()
     const unsub = events.onProxyEgressUpdated((payload) => {
-      if (payload?.vm === vmName) pull()
+      if (payload?.vm?.trim().toLowerCase() === vmName.trim().toLowerCase()) pull()
     })
     return () => {
       live = false

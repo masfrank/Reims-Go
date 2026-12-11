@@ -185,7 +185,36 @@ func (a *App) resetManagedProxyOnDataRootChange() {
 	a.emit("reims:proxy-updated", true)
 }
 
+func (a *App) autoStartManagedProxy(ctx context.Context) {
+	a.managedProxyMu.Lock()
+	if a.managedProxyManuallyStopped {
+		a.managedProxyMu.Unlock()
+		return
+	}
+	dataRoot := a.managedProxyDataRoot()
+	store, err := managedproxy.Load(dataRoot)
+	if err != nil || (!store.Active && len(store.VMRoutes) == 0) {
+		a.managedProxyMu.Unlock()
+		return
+	}
+	if _, err := managedproxy.CorePath(dataRoot); err != nil {
+		a.managedProxyMu.Unlock()
+		return
+	}
+	startCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err = a.reloadCoreWithStoreLocked(startCtx, &store, dataRoot)
+	a.managedProxyMu.Unlock()
+	if err != nil {
+		a.emitLog("proxy", "auto-start managed proxy failed: "+err.Error())
+		return
+	}
+	a.onProxySettingsChanged("")
+	a.emit("reims:proxy-updated", true)
+}
+
 func (a *App) runManagedProxyLoops(ctx context.Context) {
+	a.autoStartManagedProxy(ctx)
 	healthTicker := time.NewTicker(5 * time.Second)
 	refreshTicker := time.NewTicker(10 * time.Minute)
 	defer healthTicker.Stop()
@@ -216,12 +245,19 @@ func (a *App) checkManagedProxyHealth(ctx context.Context) {
 		return
 	}
 
-	mgr, dataRoot := a.managedProxyManager()
-	store, err := managedproxy.Load(dataRoot)
-	if err != nil || (!store.Active && len(store.VMRoutes) == 0) {
+	if !a.managedProxyMu.TryLock() {
 		return
 	}
-	if ok, _ := mgr.Running(ctx, store); !ok {
+	dataRoot := a.managedProxyDataRoot()
+	mgr := a.ensureManagedProxyLocked(dataRoot)
+	store, err := managedproxy.Load(dataRoot)
+	if err != nil || (!store.Active && len(store.VMRoutes) == 0) {
+		a.managedProxyMu.Unlock()
+		return
+	}
+	ok, _ := mgr.Running(ctx, store)
+	a.managedProxyMu.Unlock()
+	if !ok {
 		a.onManagedProxyStopped("managed_proxy_unready")
 		a.emit("reims:proxy-updated", true)
 	}
@@ -230,7 +266,7 @@ func (a *App) checkManagedProxyHealth(ctx context.Context) {
 func (a *App) refreshDueManagedProxySources(ctx context.Context) {
 	mgr, dataRoot := a.managedProxyManager()
 	store, err := managedproxy.Load(dataRoot)
-	if err != nil || !store.Active {
+	if err != nil || (!store.Active && len(store.VMRoutes) == 0) {
 		return
 	}
 	if ok, _ := mgr.Running(ctx, store); !ok {
@@ -269,8 +305,9 @@ func (a *App) DownloadManagedProxyCore() (string, error) {
 	tasks.update(taskID, host.Update{Kind: host.KindStep, Message: "downloading mihomo " + managedproxy.CoreVersion})
 
 	go func() {
-		mgr, _ := a.managedProxyManager()
-		_ = mgr.Stop()
+		a.managedProxyMu.Lock()
+		_ = a.ensureManagedProxyLocked(dataRoot).Stop()
+		a.managedProxyMu.Unlock()
 
 		client := netproxy.NewClient()
 		defer client.CloseIdleConnections()

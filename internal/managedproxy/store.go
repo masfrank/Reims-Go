@@ -33,11 +33,11 @@ func storeFilePath(dataRoot string) string {
 // DefaultStore returns an initialized, inactive Store.
 func DefaultStore() Store {
 	return Store{
-		Version:               1,
+		Version:               2,
 		Active:                false,
 		Port:                  DefaultPort,
 		AutoPort:              true,
-		BindPhysicalInterface: true,
+		BindPhysicalInterface: false,
 		Auth:                  Token(),
 		Sources:               []Source{},
 		VMRoutes:              map[string]VMRoute{},
@@ -70,15 +70,16 @@ func parseStore(b []byte) (Store, error) {
 		AutoPort              *bool `json:"auto_port"`
 		BindPhysicalInterface *bool `json:"bind_physical_interface"`
 	}
-	if len(b) > maxStoreSize || json.Unmarshal(b, &record) != nil || record.Version != 1 || record.Port < 1024 || record.Port > 65535 || len(record.Auth) != 48 {
+	if len(b) > maxStoreSize || json.Unmarshal(b, &record) != nil || (record.Version != 1 && record.Version != 2) || record.Port < 1024 || record.Port > 65535 || len(record.Auth) != 48 {
 		return record.Store, errors.New("内置代理配置无效，请检查或重置 proxy/sources.json")
 	}
 	if record.AutoPort != nil {
 		record.Store.AutoPort = *record.AutoPort
 	}
-	if record.BindPhysicalInterface == nil {
-		record.Store.BindPhysicalInterface = true
-	} else {
+	if record.Version == 1 {
+		record.Store.BindPhysicalInterface = false
+		record.Store.Version = 2
+	} else if record.BindPhysicalInterface != nil {
 		record.Store.BindPhysicalInterface = *record.BindPhysicalInterface
 	}
 	if record.Store.Sources == nil {
@@ -118,14 +119,27 @@ func (s Store) NodeResolvers() []string {
 
 // CoreDNS returns DoH endpoints resolved through the selected exit route.
 func (s Store) CoreDNS() []string {
-	if len(s.GuestDNS) == 0 {
+	out := make([]string, 0, len(s.GuestDNS))
+	for _, raw := range s.GuestDNS {
+		trimmed := strings.TrimSpace(raw)
+		if hashIdx := strings.IndexByte(trimmed, '#'); hashIdx >= 0 {
+			trimmed = strings.TrimSpace(trimmed[:hashIdx])
+		}
+		if strings.HasPrefix(strings.ToLower(trimmed), "https://") {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
 		return []string{"https://1.1.1.1/dns-query"}
 	}
-	return append([]string(nil), s.GuestDNS...)
+	return out
 }
 
 func (s Store) coreNameservers() []string {
 	list := s.CoreDNS()
+	if s.Selected == "" {
+		return list
+	}
 	out := make([]string, 0, len(list))
 	for _, endpoint := range list {
 		out = append(out, endpoint+"#"+Group)
@@ -139,8 +153,6 @@ const globalProxyUser = "reims"
 func (s Store) Endpoint() string {
 	return fmt.Sprintf("socks5://%s@127.0.0.1:%d", url.UserPassword(globalProxyUser, s.Auth).String(), s.Port)
 }
-
-func nodeUser(id string) string { return "node-" + id }
 
 func (s Store) derivedPassword(user string) string {
 	mac := hmac.New(sha256.New, []byte(s.Auth))
@@ -408,16 +420,6 @@ func (s Store) Runtime(ctrlAddr, ctrlSecret, bindIface string) ([]byte, error) {
 	}
 	auth := []string{fmt.Sprintf("%s:%s", globalProxyUser, s.Auth)}
 	rules := []string{"IN-USER," + globalProxyUser + "," + Group}
-	for _, src := range s.Sources {
-		for _, n := range src.Nodes {
-			if blocked[n.ID] != "" || n.NeedsRelay() {
-				continue
-			}
-			user := nodeUser(n.ID)
-			auth = append(auth, user+":"+s.derivedPassword(user))
-			rules = append(rules, "IN-USER,"+user+","+accountTarget(n.ID))
-		}
-	}
 	groups := s.relayProxyGroups(hops, blocked, accountTarget)
 	for _, vmKey := range slices.Sorted(maps.Keys(s.VMRoutes)) {
 		vr := s.VMRoutes[vmKey]
@@ -484,16 +486,26 @@ func (s Store) buildVMGroupsAndProxies(
 	vmDialers := hopDialers(vmHops, true)
 	hash := vmShortHash(vmKey)
 	clonedNames := map[string]string{}
-	resolveHopNode := func(id string) string {
+	visiting := map[string]bool{}
+	var resolveHopNode func(id string) string
+	resolveHopNode = func(id string) string {
 		if existing, ok := clonedNames[id]; ok {
 			return existing
 		}
+		if originals[id] == nil || visiting[id] {
+			return id
+		}
+		visiting[id] = true
+		defer delete(visiting, id)
 		origParent, _ := originals[id]["dialer-proxy"].(string)
 		effectiveGlobal, over := globalDialers[id]
 		if !over {
 			effectiveGlobal = origParent
 		}
 		wantVia := vmDialers[id]
+		if wantVia != "" && originals[wantVia] != nil {
+			wantVia = resolveHopNode(wantVia)
+		}
 		if wantVia == effectiveGlobal {
 			clonedNames[id] = id
 			return id
@@ -517,6 +529,8 @@ func (s Store) buildVMGroupsAndProxies(
 				members[i] = resolveHopNode(id)
 			}
 			groups = append(groups, relayProxyGroup(hop.GroupName, hop.Relay.Strategy, members, false))
+		} else if hop.NodeID != "" {
+			resolveHopNode(hop.NodeID)
 		}
 	}
 	exitName := resolveHopNode(vr.Selected)

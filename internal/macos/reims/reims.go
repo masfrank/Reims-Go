@@ -738,7 +738,8 @@ func ParseShow(name, text string) VMDetail {
 		case "network":
 			// Redact MAC per docs/design-guidelines.md §3.
 			d.NetworkSummary = strings.TrimSpace(reMac.ReplaceAllString(v, " (MAC configured)"))
-			d.Network = !strings.EqualFold(v, "off") && !strings.EqualFold(v, "none")
+			lowNet := strings.ToLower(strings.TrimSpace(v))
+			d.Network = lowNet != "" && !strings.HasPrefix(lowNet, "off") && !strings.EqualFold(lowNet, "none")
 			if d.SSHPort == 0 {
 				if m := regexp.MustCompile(`ssh on [^:]+:(\d+)`).FindStringSubmatch(v); len(m) == 2 {
 					d.SSHPort, _ = strconv.Atoi(m[1])

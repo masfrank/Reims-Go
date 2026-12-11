@@ -13,6 +13,7 @@ import { Button } from '../ui/controls'
 import { ConfirmDialog, Modal } from '../ui/dialog'
 import { PluginPanelFrame } from './PluginPanelFrame'
 import { PluginApprovalBody } from './PluginParts'
+import { ProxyPluginStatusBanner } from './proxy/ProxyPluginStatusBanner'
 import { SchemaForm } from './SchemaForm'
 
 interface Props {
@@ -267,6 +268,12 @@ export const PluginDialogs: React.FC<Props> = ({
           onClose={onCloseSettings}
         >
           <div className="dialog-body">
+            {settingsTarget.id === 'builtin.network.proxy' && (
+              <ProxyPluginStatusBanner
+                locale={locale}
+                onOpenProxy={onNavigate ? () => { onCloseSettings(); onNavigate({ page: 'proxy' }) } : undefined}
+              />
+            )}
             {settingsRuntimeWarning && (
               <div className="notice notice-warn">
                 <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />

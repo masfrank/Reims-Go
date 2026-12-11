@@ -150,7 +150,7 @@ func performHandshake(ctx context.Context, conn net.Conn, proxyType, user, pass,
 func socks5Handshake(conn net.Conn, user, pass, host string, port uint16) error {
 	methods := []byte{0x05, 0x01, 0x00}
 	if user != "" || pass != "" {
-		methods = []byte{0x05, 0x02, 0x00, 0x02}
+		methods = []byte{0x05, 0x01, 0x02}
 	}
 	if _, err := conn.Write(methods); err != nil {
 		return err
@@ -179,6 +179,9 @@ func socks5Handshake(conn net.Conn, user, pass, host string, port uint16) error 
 		var authResp [2]byte
 		if _, err := io.ReadFull(conn, authResp[:]); err != nil {
 			return err
+		}
+		if authResp[0] != 0x01 {
+			return fmt.Errorf("unexpected socks5 subnegotiation version %d", authResp[0])
 		}
 		if authResp[1] != 0x00 {
 			return fmt.Errorf("socks5 username/password rejected (status %d)", authResp[1])

@@ -109,11 +109,15 @@ func reserveControllerAddr() (string, func(), error) {
 
 // Validate checks Store's generated configuration against `mihomo -t` before commit.
 func Validate(ctx context.Context, dataRoot string, s Store) error {
-	core, err := CorePath(dataRoot)
+	b, err := s.Runtime("", "", "")
 	if err != nil {
 		return err
 	}
-	b, err := s.Runtime("", "", "")
+	return validateConfigBytes(ctx, dataRoot, b)
+}
+
+func validateConfigBytes(ctx context.Context, dataRoot string, b []byte) error {
+	core, err := CorePath(dataRoot)
 	if err != nil {
 		return err
 	}
@@ -162,6 +166,7 @@ type Manager struct {
 	ctrlAddr   string
 	ctrlSecret string
 	bindIface  string
+	revision   string
 	running    bool
 	lastError  string
 	logs       []string
@@ -242,7 +247,7 @@ func (m *Manager) Start(ctx context.Context, s *Store) error {
 	if err != nil {
 		return err
 	}
-	if err := Validate(ctx, m.dataRoot, *s); err != nil {
+	if err := validateConfigBytes(ctx, m.dataRoot, yamlBytes); err != nil {
 		return err
 	}
 	configPath := filepath.Join(Dir(m.dataRoot), "config.yaml")
@@ -282,6 +287,7 @@ func (m *Manager) Start(ctx context.Context, s *Store) error {
 	m.ctrlAddr = ctrlAddr
 	m.ctrlSecret = ctrlSecret
 	m.bindIface = bindIface
+	m.revision = s.Revision
 	m.running = true
 	m.lastError = ""
 	m.appendLogLocked(fmt.Sprintf("starting mihomo on 127.0.0.1:%d (ctrl=%s, iface=%s)", s.Port, ctrlAddr, valueOrDefault(bindIface, "auto")))
@@ -445,11 +451,23 @@ func (m *Manager) controller() (addr, secret string, ok bool) {
 	return m.ctrlAddr, m.ctrlSecret, true
 }
 
+func (m *Manager) controllerWithRevision() (string, string, string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.running || m.ctrlAddr == "" || m.ctrlSecret == "" {
+		return "", "", "", false
+	}
+	return m.ctrlAddr, m.ctrlSecret, m.revision, true
+}
+
 // Running verifies live controller readiness against Store's port and route.
 func (m *Manager) Running(ctx context.Context, s Store) (bool, string) {
-	addr, secret, ok := m.controller()
+	addr, secret, rev, ok := m.controllerWithRevision()
 	if !ok {
 		return false, "stopped"
+	}
+	if s.Revision != "" && rev != s.Revision {
+		return false, "revision.stale"
 	}
 	if err := checkControllerReady(ctx, addr, secret, s); err != nil {
 		var ce *coreError

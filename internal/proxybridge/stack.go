@@ -276,6 +276,7 @@ func (b *Bridge) acceptLoop() {
 	defer b.wg.Done()
 	var prevPeerMu sync.Mutex
 	var prevPeer net.Conn
+	var prevDone chan struct{}
 	defer func() {
 		prevPeerMu.Lock()
 		if prevPeer != nil {
@@ -299,16 +300,34 @@ func (b *Bridge) acceptLoop() {
 			}
 		}
 		prevPeerMu.Lock()
-		if prevPeer != nil {
-			_ = prevPeer.Close()
+		prev := prevPeer
+		prevFinished := prevDone
+		prevPeer = nil
+		prevDone = nil
+		prevPeerMu.Unlock()
+		if prev != nil {
+			_ = prev.Close()
 		}
+		if prevFinished != nil {
+			select {
+			case <-prevFinished:
+			case <-b.closeCh:
+				_ = conn.Close()
+				return
+			case <-time.After(1 * time.Second):
+			}
+		}
+		done := make(chan struct{})
+		prevPeerMu.Lock()
 		prevPeer = conn
+		prevDone = done
 		prevPeerMu.Unlock()
 		b.wg.Add(1)
-		go func(c net.Conn) {
+		go func(c net.Conn, finished chan struct{}) {
+			defer close(finished)
 			defer b.wg.Done()
 			b.servePeer(c)
-		}(conn)
+		}(conn, done)
 	}
 }
 
@@ -357,6 +376,7 @@ func (b *Bridge) writePeerLoop(conn net.Conn, connClosed <-chan struct{}) {
 		}
 		binary.BigEndian.PutUint32(pktBuf[:4], uint32(len(frame)))
 		copy(pktBuf[4:], frame)
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		_, err := conn.Write(pktBuf[:4+len(frame)])
 		return err == nil
 	}

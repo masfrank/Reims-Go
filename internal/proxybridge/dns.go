@@ -76,6 +76,7 @@ func (r *dnsResolver) rebuildHTTPClientLocked() {
 	dialer := r.dialer
 	tr := &http.Transport{
 		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          8,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   8 * time.Second,

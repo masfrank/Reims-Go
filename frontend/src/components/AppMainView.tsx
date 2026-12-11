@@ -218,7 +218,13 @@ export const AppMainView: React.FC<AppMainViewProps> = (props) => {
               onThemeChanged={onThemeChanged}
               onLocaleSwitch={(l) => void onSetLocale(l)}
               onOpenView={onOpenView}
-              onNavigate={onNavigateHost}
+              onNavigate={(target) => {
+                if (target.page === 'proxy') {
+                  onSelect(PROXY_ID)
+                  return
+                }
+                onNavigateHost(target)
+              }}
             />
           ) : selectedCreating ? (
             <CreatingVMView

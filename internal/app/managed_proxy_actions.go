@@ -70,6 +70,10 @@ func (a *App) buildManagedProxyStatusLocked(store managedproxy.Store, dataRoot s
 	if store.AutoPort && store.Revision == "" {
 		port = 0
 	}
+	endpoint := ""
+	if port > 0 {
+		endpoint = fmt.Sprintf("127.0.0.1:%d", port)
+	}
 
 	vmRoutes := map[string]any{}
 	for vmKey, vr := range store.VMRoutes {
@@ -90,7 +94,9 @@ func (a *App) buildManagedProxyStatusLocked(store managedproxy.Store, dataRoot s
 		"ready_stage":             stage,
 		"active":                  store.Active,
 		"manually_stopped":        a.managedProxyManuallyStopped,
+		"proxy_plugin_enabled":    a.proxyPluginEnabled(),
 		"port":                    port,
+		"endpoint":                endpoint,
 		"auto_port":               store.AutoPort,
 		"bind_physical_interface": store.BindPhysicalInterface,
 		"bound_interface":         mgr.BoundInterface(),
@@ -101,10 +107,65 @@ func (a *App) buildManagedProxyStatusLocked(store managedproxy.Store, dataRoot s
 		"route_hops":              routeHops,
 		"route_error":             routeError,
 		"vm_routes":               vmRoutes,
+		"vm_states":               a.collectManagedProxyVMStates(store),
 		"sources":                 sources,
 		"bootstrap_dns":           strings.Join(store.NodeResolvers(), "、"),
 		"last_error":              mgr.LastError(),
 	}
+}
+
+func (a *App) collectManagedProxyVMStates(store managedproxy.Store) []map[string]any {
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 3*time.Second)
+	defer cancel()
+	vms, err := a.listVMsInternal(ctx)
+	if err != nil {
+		return []map[string]any{}
+	}
+	c, _ := a.client()
+	a.mu.Lock()
+	pluginMgr := a.pluginMgr
+	a.mu.Unlock()
+
+	out := make([]map[string]any, 0, len(vms))
+	for _, vm := range vms {
+		networkMode := "unknown"
+		if c != nil {
+			if det, showErr := c.Show(ctx, vm.Name); showErr == nil && strings.TrimSpace(det.NetworkMode) != "" {
+				networkMode = det.NetworkMode
+			}
+		}
+		hasOverride := false
+		if pluginMgr != nil {
+			_, hasOverride = a.proxyVMOverrideScope(pluginMgr, vm.Name)
+		}
+		vr, hasDedicated := store.VMRoutes[managedproxy.NormalizeVMKey(vm.Name)]
+		var exitIP, exitCountry string
+		a.egressMu.Lock()
+		if rep := a.egressReports[normalizeVMMapKey(vm.Name)]; rep != nil && rep.Snapshot != nil {
+			exitIP = rep.Snapshot.IP
+			exitCountry = rep.Snapshot.Country
+		}
+		a.egressMu.Unlock()
+
+		entry := map[string]any{
+			"name":         vm.Name,
+			"state":        vm.State,
+			"network_mode": networkMode,
+			"has_override": hasOverride,
+			"uses_managed": networkMode == "proxy" && !hasOverride && (store.Active || hasDedicated),
+		}
+		if hasDedicated {
+			entry["dedicated_node"] = vr.Selected
+		}
+		if exitIP != "" {
+			entry["exit_ip"] = exitIP
+		}
+		if exitCountry != "" {
+			entry["exit_country"] = exitCountry
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 func sanitizeSourceForUI(src managedproxy.Source, blocked map[string]string) map[string]any {
@@ -153,7 +214,7 @@ func (a *App) resolveDisplayRouteHops(ctx context.Context, mgr *managedproxy.Man
 	if err != nil {
 		routeHops = make([]managedproxy.ResolvedHop, 0, len(store.RouteHops))
 		for _, h := range store.RouteHops {
-			routeHops = append(routeHops, managedproxy.ResolvedHop{NodeID: h.NodeID, Relay: h.Relay})
+			routeHops = append(routeHops, managedproxy.ResolvedHop{NodeID: h.NodeID, Direct: h.Direct, Relay: h.Relay})
 		}
 		if len(routeHops) == 0 && len(route) > 0 {
 			for _, id := range route {
@@ -390,21 +451,11 @@ func (a *App) commitManagedSourceImport(name, rawURL string, data []byte, source
 		store.Active = false
 	}
 
-	needReload := store.Active || len(store.VMRoutes) > 0
-	if needReload && store.Active {
-		if err := a.reloadCoreWithStoreLocked(ctx, &store, dataRoot); err != nil {
-			a.managedProxyMu.Unlock()
-			a.recordSourceFailure(sourceID, err)
-			return nil, err
-		}
-	} else {
-		if !store.Active && len(store.VMRoutes) == 0 {
-			_ = a.ensureManagedProxyLocked(dataRoot).Stop()
-		}
-		if err := store.Save(dataRoot); err != nil {
-			a.managedProxyMu.Unlock()
-			return nil, err
-		}
+	needReload, err := a.syncCoreAfterStoreChangeLocked(ctx, &store, dataRoot)
+	if err != nil {
+		a.managedProxyMu.Unlock()
+		a.recordSourceFailure(sourceID, err)
+		return nil, err
 	}
 	status := a.buildManagedProxyStatusLocked(store, dataRoot)
 	a.managedProxyMu.Unlock()
@@ -435,6 +486,23 @@ func (a *App) reloadCoreWithStoreLocked(ctx context.Context, store *managedproxy
 		return err
 	}
 	return store.Save(dataRoot)
+}
+
+func (a *App) syncCoreAfterStoreChangeLocked(ctx context.Context, store *managedproxy.Store, dataRoot string) (bool, error) {
+	shouldRun := (store.Active || len(store.VMRoutes) > 0) && !a.managedProxyManuallyStopped
+	if shouldRun {
+		if err := a.reloadCoreWithStoreLocked(ctx, store, dataRoot); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if !store.Active && len(store.VMRoutes) == 0 {
+		_ = a.ensureManagedProxyLocked(dataRoot).Stop()
+	}
+	if err := store.Save(dataRoot); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 func (a *App) recordSourceFailure(id string, failure error) {
@@ -551,14 +619,8 @@ func (a *App) EditManagedProxyNode(sourceID, nodeID, server string, serverPort i
 		a.managedProxyMu.Unlock()
 		return nil, err
 	}
-	reloaded := false
-	if store.Active {
-		if err := a.reloadCoreWithStoreLocked(ctx, &store, dataRoot); err != nil {
-			a.managedProxyMu.Unlock()
-			return nil, err
-		}
-		reloaded = true
-	} else if err := store.Save(dataRoot); err != nil {
+	reloaded, err := a.syncCoreAfterStoreChangeLocked(ctx, &store, dataRoot)
+	if err != nil {
 		a.managedProxyMu.Unlock()
 		return nil, err
 	}
@@ -599,19 +661,12 @@ func (a *App) DeleteManagedProxySource(id string) (map[string]any, error) {
 		return nil, errors.New("该来源正用于当前全局链路或虚拟机专属节点，请先切换并应用其他节点后再删除")
 	}
 	store.Sources = append(store.Sources[:idx], store.Sources[idx+1:]...)
-	if err := store.Save(dataRoot); err != nil {
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 20*time.Second)
+	defer cancel()
+	reloaded, err := a.syncCoreAfterStoreChangeLocked(ctx, &store, dataRoot)
+	if err != nil {
 		a.managedProxyMu.Unlock()
 		return nil, err
-	}
-	reloaded := false
-	if store.Active {
-		ctx, cancel := context.WithTimeout(a.baseCtx(), 20*time.Second)
-		defer cancel()
-		if err := a.reloadCoreWithStoreLocked(ctx, &store, dataRoot); err != nil {
-			a.managedProxyMu.Unlock()
-			return nil, err
-		}
-		reloaded = true
 	}
 	status := a.buildManagedProxyStatusLocked(store, dataRoot)
 	a.managedProxyMu.Unlock()

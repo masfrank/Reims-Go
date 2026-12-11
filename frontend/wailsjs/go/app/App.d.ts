@@ -408,6 +408,8 @@ export function ImportManagedProxySource(arg1:Record<string, any>):Promise<Recor
 
 export function ProbeManagedProxyDelay(arg1:Array<string>):Promise<Record<string, any>>;
 
+export function ProbeManagedProxyExit(arg1:string):Promise<Record<string, any>>;
+
 export function RefreshManagedProxySource(arg1:string,arg2:boolean,arg3:string,arg4:string):Promise<Record<string, any>>;
 
 export function SetVMManagedProxyRoute(arg1:string,arg2:Record<string, any>):Promise<Record<string, any>>;

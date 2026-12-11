@@ -233,14 +233,19 @@ func finalizeImportGraph(
 		p["name"] = n.ID
 		if v, exists := p["dialer-proxy"]; exists {
 			refName, _ := v.(string)
-			target := names[refName]
-			if target == "" {
-				target = groups[refName]
-			}
-			if target == "" {
-				issues[indexes[n.ID]].Reason = "代理链必须引用同一来源中成功导入的具体节点，不能引用 DIRECT 或选择分组"
+			refTrim := strings.TrimSpace(refName)
+			if refTrim == "" || strings.EqualFold(refTrim, "DIRECT") {
+				delete(p, "dialer-proxy")
 			} else {
-				p["dialer-proxy"] = target
+				target := names[refTrim]
+				if target == "" {
+					target = groups[refTrim]
+				}
+				if target == "" {
+					issues[indexes[n.ID]].Reason = "代理链必须引用同一来源中成功导入的具体节点，不能引用缺失节点或选择分组"
+				} else {
+					p["dialer-proxy"] = target
+				}
 			}
 		}
 		byID[n.ID] = n

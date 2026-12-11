@@ -790,6 +790,10 @@ export function ProbeManagedProxyDelay(arg1) {
   return window['go']['app']['App']['ProbeManagedProxyDelay'](arg1);
 }
 
+export function ProbeManagedProxyExit(arg1) {
+  return window['go']['app']['App']['ProbeManagedProxyExit'](arg1);
+}
+
 export function RefreshManagedProxySource(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['RefreshManagedProxySource'](arg1, arg2, arg3, arg4);
 }

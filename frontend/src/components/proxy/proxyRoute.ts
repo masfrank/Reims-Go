@@ -1,7 +1,7 @@
 import type { ManagedProxyRelayGroup, ManagedProxyRouteHop } from '../../lib/managedProxyTypes'
 
-export function nodeHop(nodeId: string): ManagedProxyRouteHop {
-  return { node_id: nodeId }
+export function nodeHop(nodeId: string, direct = false): ManagedProxyRouteHop {
+  return direct ? { node_id: nodeId, direct: true } : { node_id: nodeId }
 }
 
 export function sourceRelayHop(sourceId: string, strategy: 'fallback' | 'url-test' = 'fallback'): ManagedProxyRouteHop {
@@ -26,7 +26,7 @@ export function normalizeRelayStrategy(strategy?: string): 'fallback' | 'url-tes
 }
 
 export function hopKey(hop: ManagedProxyRouteHop): string {
-  if (!hop.relay) return `node:${hop.node_id ?? ''}`
+  if (!hop.relay) return `node:${hop.node_id ?? ''}${hop.direct ? ':direct' : ''}`
   const st = normalizeRelayStrategy(hop.relay.strategy)
   if (hop.relay.source_id) return `source:${st}:${hop.relay.source_id}`
   return `custom:${st}:${(hop.relay.node_ids ?? []).join(',')}`
@@ -42,7 +42,7 @@ export function hopsEqual(a: ManagedProxyRouteHop[], b: ManagedProxyRouteHop[]):
 
 export function cloneHops(hops: ManagedProxyRouteHop[]): ManagedProxyRouteHop[] {
   return hops.map((h) => {
-    if (!h.relay) return { node_id: h.node_id ?? '' }
+    if (!h.relay) return h.direct ? { node_id: h.node_id ?? '', direct: true } : { node_id: h.node_id ?? '' }
     const relay: ManagedProxyRelayGroup = { strategy: normalizeRelayStrategy(h.relay.strategy) }
     if (h.relay.source_id) relay.source_id = h.relay.source_id
     else relay.node_ids = [...(h.relay.node_ids ?? [])]
@@ -91,7 +91,11 @@ export function swapTwoHopRoute(hops: ManagedProxyRouteHop[]): ManagedProxyRoute
 }
 
 export function serializeRouteHops(hops: ManagedProxyRouteHop[]): ManagedProxyRouteHop[] {
-  return cloneHops(hops)
+  const cloned = cloneHops(hops)
+  if (cloned.length === 1 && !cloned[0]?.relay) {
+    return [{ node_id: cloned[0].node_id ?? '', direct: true }]
+  }
+  return cloned
 }
 
 export function validateRouteHops(
@@ -135,7 +139,7 @@ export function validateRouteHops(
     if (info.blocked_reason) {
       return info.blocked_reason
     }
-    if (i === 0 && info.relay_required) {
+    if (i === 0 && info.relay_required && !hop.direct && hops.length > 1) {
       return options.isZh ? '首跳节点带有外部中转依赖，请在前面增加中转跳或改选直连入口节点' : 'Entry hop requires a preceding transit hop.'
     }
   }

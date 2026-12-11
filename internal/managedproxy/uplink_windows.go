@@ -35,7 +35,14 @@ func PhysicalInterface(ctx context.Context) string {
 	defer windows.FreeMibTable(unsafe.Pointer(table))
 	var list []uplinkCandidate
 	for _, row := range table.Rows() {
-		if row.DestinationPrefix.PrefixLength != 0 {
+		if row.DestinationPrefix.PrefixLength != 0 || row.Loopback != 0 {
+			continue
+		}
+		if row.NextHop.Family != windows.AF_INET {
+			continue
+		}
+		nh := (*windows.RawSockaddrInet4)(unsafe.Pointer(&row.NextHop))
+		if nh.Addr == ([4]byte{}) {
 			continue
 		}
 		c, ok := adapters[row.InterfaceIndex]
@@ -73,18 +80,23 @@ func queryHardwareIPv4Adapters(ctx context.Context) (map[uint32]hwAdapterInfo, e
 	size := uint32(15000)
 	flags := uint32(windows.GAA_FLAG_SKIP_ANYCAST | windows.GAA_FLAG_SKIP_MULTICAST | windows.GAA_FLAG_SKIP_DNS_SERVER)
 	var buffer []byte
+	var lastErr error
 	for attempt := 0; attempt < 5; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		buffer = make([]byte, size)
 		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, flags, 0, (*windows.IpAdapterAddresses)(unsafe.Pointer(&buffer[0])), &size)
+		lastErr = err
 		if err == nil {
 			break
 		}
 		if err != windows.ERROR_BUFFER_OVERFLOW {
 			return nil, err
 		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
 	}
 	out := map[uint32]hwAdapterInfo{}
 	first := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buffer[0]))
@@ -118,6 +130,9 @@ func isHardwareAdapter(ifIndex uint32) bool {
 func adapterHasUsableIPv4(aa *windows.IpAdapterAddresses) bool {
 	for u := aa.FirstUnicastAddress; u != nil; u = u.Next {
 		if u.Address.Sockaddr == nil || u.Address.Sockaddr.Addr.Family != windows.AF_INET {
+			continue
+		}
+		if u.DadState != windows.IpDadStatePreferred {
 			continue
 		}
 		raw := (*windows.RawSockaddrInet4)(unsafe.Pointer(u.Address.Sockaddr))

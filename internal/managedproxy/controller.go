@@ -17,7 +17,7 @@ import (
 const (
 	proxyDelayPrimaryURL = "https://www.gstatic.com/generate_204"
 	proxyDelayFallback   = "https://cp.cloudflare.com/generate_204"
-	proxyDelayWorkers    = 4
+	proxyDelayWorkers    = 6
 	proxyDelayMaxIDs     = 300
 )
 
@@ -141,14 +141,14 @@ func (m *Manager) ActiveRelayNode(ctx context.Context, groupName string) string 
 
 // ProbeDelay measures HTTP round-trip delay for nodeID with fallback target.
 func (m *Manager) ProbeDelay(ctx context.Context, nodeID string) (int, string, error) {
-	delay, err := m.probeDelayTarget(ctx, nodeID, proxyDelayPrimaryURL, 5*time.Second)
+	delay, err := m.probeDelayTarget(ctx, nodeID, proxyDelayPrimaryURL, 6*time.Second)
 	if err == nil {
 		return delay, proxyDelayPrimaryURL, nil
 	}
 	if !delayTimedOut(err) || ctx.Err() != nil {
 		return 0, "", translateDelayError(err)
 	}
-	delay, fbErr := m.probeDelayTarget(ctx, nodeID, proxyDelayFallback, 5*time.Second)
+	delay, fbErr := m.probeDelayTarget(ctx, nodeID, proxyDelayFallback, 6*time.Second)
 	if fbErr == nil {
 		return delay, proxyDelayFallback, nil
 	}
@@ -169,13 +169,18 @@ func (m *Manager) probeDelayTarget(ctx context.Context, route, target string, bu
 	var res struct {
 		Delay int `json:"delay"`
 	}
-	err := requestController(reqCtx, addr, secret, http.MethodGet, path, nil, &res)
-	return res.Delay, err
+	if err := requestController(reqCtx, addr, secret, http.MethodGet, path, nil, &res); err != nil {
+		return 0, err
+	}
+	if res.Delay <= 0 {
+		return 0, &coreError{stage: "api.delay", status: http.StatusBadGateway, err: errors.New("delay zero")}
+	}
+	return res.Delay, nil
 }
 
 func delayTimedOut(err error) bool {
 	var ce *coreError
-	return errors.As(err, &ce) && (ce.status == http.StatusGatewayTimeout || ce.status == http.StatusRequestTimeout)
+	return errors.As(err, &ce) && (ce.status == http.StatusGatewayTimeout || ce.status == http.StatusRequestTimeout || ce.status == http.StatusServiceUnavailable)
 }
 
 func translateDelayError(err error) error {
@@ -184,10 +189,12 @@ func translateDelayError(err error) error {
 		return fmt.Errorf("测速失败：%w", err)
 	}
 	switch {
+	case ce.stage == "api.delay" && ce.status == http.StatusBadGateway:
+		return errors.New("节点返回无效延迟 (0 ms)")
 	case ce.status == http.StatusNotFound:
 		return errors.New("节点未载入核心；请先应用节点以载入当前列表")
 	case ce.status == http.StatusGatewayTimeout || ce.status == http.StatusRequestTimeout:
-		return errors.New("测速超时：节点已载入核心，但 5 秒内没有收到响应；请检查节点或上游代理")
+		return errors.New("测速超时：节点已载入核心，但 6 秒内没有收到响应；请检查节点或上游代理")
 	case ce.status == http.StatusServiceUnavailable:
 		return errors.New("测速失败：节点已载入核心，但连接节点或上游代理时出错")
 	case ce.status != 0:
@@ -199,7 +206,7 @@ func translateDelayError(err error) error {
 	}
 }
 
-// ProbeBatchDelay measures up to proxyDelayMaxIDs nodes using 4 concurrent workers.
+// ProbeBatchDelay measures up to proxyDelayMaxIDs nodes concurrently.
 func (m *Manager) ProbeBatchDelay(ctx context.Context, s Store, nodeIDs []string) ([]DelayResult, string, error) {
 	if len(nodeIDs) == 0 {
 		return nil, "", errors.New("请选择至少一个测速节点")
@@ -217,12 +224,17 @@ func (m *Manager) ProbeBatchDelay(ctx context.Context, s Store, nodeIDs []string
 			defer wg.Done()
 			for i := range jobs {
 				id := nodeIDs[i]
-				if _, ok := s.Find(id); !ok {
+				node, ok := s.Find(id)
+				if !ok {
 					results[i] = DelayResult{NodeID: id, Error: "节点不存在"}
 					continue
 				}
 				if reason := blocked[id]; reason != "" {
 					results[i] = DelayResult{NodeID: id, Error: reason}
+					continue
+				}
+				if node.NeedsRelay() && !(s.Selected == id && len(s.RouteHops) > 0 && s.RouteHops[0].Direct) {
+					results[i] = DelayResult{NodeID: id, Error: "原配置依赖分组中转；可直接设为单跳直连出口后再测速"}
 					continue
 				}
 				delay, target, err := m.ProbeDelay(ctx, id)
@@ -246,8 +258,15 @@ func (m *Manager) ProbeBatchDelay(ctx context.Context, s Store, nodeIDs []string
 	}
 	close(jobs)
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return nil, "", errors.New("测速已取消")
+	}
+	if ctx.Err() != nil {
+		for i, id := range nodeIDs {
+			if results[i].NodeID == "" {
+				results[i] = DelayResult{NodeID: id, Error: "测速超时"}
+			}
+		}
 	}
 	best := ""
 	bestDelay := 0

@@ -1,9 +1,10 @@
-import { AlertTriangle, Gauge, Pencil, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Gauge, Globe, Pencil, RefreshCw } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../../i18n/domains/vm.gen'
-import { type I18nKey, t } from '../../i18n'
+import { type I18nKey, parseAppError, t } from '../../i18n'
 import type {
   ManagedProxyDelayResult,
+  ManagedProxyExitResult,
   ManagedProxyNode,
   ManagedProxyRouteHop,
   ManagedProxyStatus,
@@ -35,13 +36,13 @@ type ProxyTab = 'nodes' | 'sources' | 'vms' | 'diag'
 function savedHopsFromStatus(status: ManagedProxyStatus | null): ManagedProxyRouteHop[] {
   if (!status) return []
   if (status.route_hops?.length) {
-    return status.route_hops.map((h) => (h.relay ? { relay: h.relay } : { node_id: h.node_id ?? '' }))
+    return status.route_hops.map((h) => (h.relay ? { relay: h.relay } : nodeHop(h.node_id ?? '', Boolean(h.direct))))
   }
   if (status.chain?.length) {
     return status.chain.map((id) => nodeHop(id))
   }
   if (status.selected) {
-    return [nodeHop(status.selected)]
+    return [nodeHop(status.selected, true)]
   }
   return []
 }
@@ -65,6 +66,11 @@ export const ProxyPage: React.FC<Props> = ({
   const [delays, setDelays] = useState<Record<string, ManagedProxyDelayResult>>({})
   const [bestId, setBestId] = useState('')
   const [probing, setProbing] = useState(false)
+  const [probingNodeId, setProbingNodeId] = useState('')
+  const [applyingNodeId, setApplyingNodeId] = useState('')
+  const [probingExit, setProbingExit] = useState(false)
+  const [exitResult, setExitResult] = useState<ManagedProxyExitResult | null>(null)
+  const [exitErr, setExitErr] = useState('')
   const [editNodeKey, setEditNodeKey] = useState('')
   const [editServer, setEditServer] = useState('')
   const [editPort, setEditPort] = useState('')
@@ -90,8 +96,11 @@ export const ProxyPage: React.FC<Props> = ({
       const nextSaved = savedHopsFromStatus(next)
       const prevSaved = savedHopsFromStatus(prev)
       setStatus(next)
-      if (syncDraft || !prev || hopsEqual(draftHopsRef.current, prevSaved)) {
+      if (nextSaved.length > 0 && (syncDraft || !prev || hopsEqual(draftHopsRef.current, prevSaved))) {
         setDraftHops(serializeRouteHops(nextSaved))
+      } else if (nextSaved.length === 0 && draftHopsRef.current.length === 0) {
+        const firstNode = flattenNodes(next.sources ?? []).find((n) => !n.node.blocked_reason)?.node.id
+        if (firstNode) setDraftHops([nodeHop(firstNode, true)])
       }
     } catch (e) {
       onError(tr('mpRefresh'), e)
@@ -107,6 +116,11 @@ export const ProxyPage: React.FC<Props> = ({
     })
     return unsub
   }, [])
+
+  useEffect(() => {
+    setExitResult(null)
+    setExitErr('')
+  }, [status?.revision])
 
   const applyUpdatedStatus = (next?: ManagedProxyStatus) => {
     if (!next) {
@@ -156,9 +170,54 @@ export const ProxyPage: React.FC<Props> = ({
     }
   }
 
-  const selectExitNode = (node: ManagedProxyNode) => {
+  const handleProbeSingle = async (nodeId: string) => {
+    if (probing || probingNodeId || !status?.running) return
+    setProbingNodeId(nodeId)
+    try {
+      const res = await api.ProbeManagedProxyDelay([nodeId])
+      const map: Record<string, ManagedProxyDelayResult> = { ...delays }
+      for (const r of res.results ?? []) {
+        map[r.node_id] = r
+      }
+      setDelays(map)
+    } catch (e) {
+      onError(tr('mpProbeSingleNode'), e)
+    } finally {
+      setProbingNodeId('')
+    }
+  }
+
+  const handleProbeExit = async () => {
+    if (probingExit || !status?.running) return
+    setProbingExit(true)
+    setExitErr('')
+    try {
+      const res = await api.ProbeManagedProxyExit('')
+      setExitResult(res)
+    } catch (e) {
+      setExitResult(null)
+      setExitErr(parseAppError(e).summary)
+    } finally {
+      setProbingExit(false)
+    }
+  }
+
+  const selectExitNode = async (node: ManagedProxyNode) => {
     if (draftHops.length <= 1) {
-      setDraftHops([nodeHop(node.id)])
+      const single = [nodeHop(node.id, true)]
+      setDraftHops(single)
+      if (status?.core_available && !applyingNodeId) {
+        setApplyingNodeId(node.id)
+        try {
+          const res = await api.ApplyManagedProxyRoute({ hops: single })
+          onToast({ kind: 'ok', title: tr('mpRouteAppliedToast') })
+          applyUpdatedStatus(res.status)
+        } catch (e) {
+          onError(tr('mpApplyRoute'), e)
+        } finally {
+          setApplyingNodeId('')
+        }
+      }
       return
     }
     const next = serializeRouteHops(draftHops)
@@ -193,6 +252,9 @@ export const ProxyPage: React.FC<Props> = ({
       : tr('mpStateInactive')
 
   const globalExitLabel = status?.selected ? (nodeMap.get(status.selected)?.node.name || status.selected) : '—'
+  const nonProxyVMs = (status?.vm_states ?? []).filter((v) => v.network_mode && v.network_mode !== 'proxy' && v.network_mode !== 'off')
+  const exitGeo = [exitResult?.country, exitResult?.region || exitResult?.city].filter(Boolean).join(' / ')
+  const exitLine = [exitResult?.ip, exitGeo, exitResult?.org || exitResult?.asn, exitResult?.timezone, exitResult?.endpoint].filter(Boolean).join(' · ')
 
   return (
     <div className="page mp-page">
@@ -221,7 +283,7 @@ export const ProxyPage: React.FC<Props> = ({
         </div>
         <div className="mp-stat-card">
           <div className="mp-stat-label">{tr('mpStatPort')}</div>
-          <div className="mp-stat-value">{status?.port ? `127.0.0.1:${status.port}` : '—'}</div>
+          <div className="mp-stat-value">{status?.endpoint || (status?.port ? `127.0.0.1:${status.port}` : '—')}</div>
           <div className="mp-stat-sub">SOCKS5 + HTTP</div>
         </div>
         <div className="mp-stat-card">
@@ -230,6 +292,44 @@ export const ProxyPage: React.FC<Props> = ({
           <div className="mp-stat-sub">{status?.sources.length ?? 0}</div>
         </div>
       </div>
+
+      <section className="mp-core-banner">
+        <div className="mp-core-info">
+          <div className="mp-core-icon" aria-hidden="true">
+            <Globe size={18} />
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="mp-core-title">{tr('mpExitResultTitle')}</div>
+            <div className="mp-core-sub">
+              {exitErr ? exitErr : (exitLine || tr('mpExitNotChecked'))}
+            </div>
+          </div>
+        </div>
+        <div className="mp-toolbar">
+          <Button
+            variant="secondary"
+            busy={probingExit}
+            disabled={!status?.running}
+            icon={<Globe size={13} />}
+            onClick={() => void handleProbeExit()}
+          >
+            {tr('mpProbeExitBtn')}
+          </Button>
+        </div>
+      </section>
+
+      {status?.active && nonProxyVMs.length > 0 && (
+        <div className="notice notice-warn">
+          <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+          <div className="notice-text" style={{ flex: 1 }}>
+            <span className="notice-title">{tr('mpVMNatWarning')}</span>
+            <span className="notice-sub">{nonProxyVMs.map((v) => `${v.name} (${v.network_mode})`).join(' · ')}</span>
+          </div>
+          <Button variant="secondary" onClick={() => setTab('vms')}>
+            {tr('mpSwitchToVMsTab')}
+          </Button>
+        </div>
+      )}
 
       <ProxyCoreBanner
         locale={locale}
@@ -323,7 +423,7 @@ export const ProxyPage: React.FC<Props> = ({
                               {item.country}
                             </span>
                           )}
-                          {item.node.relay_required && <span className="mp-pill is-warn">{tr('mpNeedsRelayBadge')}</span>}
+                          {item.node.relay_required && <span className="mp-pill">{tr('mpNeedsRelayBadge')}</span>}
                           {delay && (
                             <span className={`mp-pill ${delay.error ? 'is-err' : 'is-ok'}`}>
                               {delay.error ? delay.error : `${delay.delay} ms`}
@@ -353,9 +453,19 @@ export const ProxyPage: React.FC<Props> = ({
                               </Button>
                             )}
                             <Button
+                              variant="ghost"
+                              busy={probingNodeId === item.node.id}
+                              disabled={!status?.running || Boolean(item.node.blocked_reason) || probing || Boolean(probingNodeId)}
+                              icon={<Gauge size={12} />}
+                              onClick={() => void handleProbeSingle(item.node.id)}
+                            >
+                              {tr('mpProbeSingleNode')}
+                            </Button>
+                            <Button
                               variant={isExitSelected ? 'primary' : 'secondary'}
-                              disabled={Boolean(item.node.blocked_reason)}
-                              onClick={() => selectExitNode(item.node)}
+                              busy={applyingNodeId === item.node.id}
+                              disabled={Boolean(item.node.blocked_reason) || Boolean(applyingNodeId)}
+                              onClick={() => void selectExitNode(item.node)}
                             >
                               {tr('mpUseAsExit')}
                             </Button>

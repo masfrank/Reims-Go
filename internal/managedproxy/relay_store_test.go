@@ -1,6 +1,7 @@
 package managedproxy
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -96,5 +97,115 @@ proxies:
 	}
 	if _, ok := loaded.Find(exitUS); !ok {
 		t.Fatal("store mutated after failed refresh")
+	}
+}
+
+func TestStoreDefaultsMigrationDirectHopAndVM3Hop(t *testing.T) {
+	def := DefaultStore()
+	if def.Version != 2 || def.BindPhysicalInterface {
+		t.Fatalf("DefaultStore() = (Version=%d, BindPhysicalInterface=%v), want (2, false)", def.Version, def.BindPhysicalInterface)
+	}
+	v1Raw, _ := json.Marshal(map[string]any{
+		"version":                 1,
+		"port":                    17896,
+		"auth":                    strings.Repeat("a", 48),
+		"bind_physical_interface": true,
+	})
+	migrated, err := parseStore(v1Raw)
+	if err != nil {
+		t.Fatalf("parseStore(v1) error: %v", err)
+	}
+	if migrated.Version != 2 || migrated.BindPhysicalInterface {
+		t.Fatalf("migrated store = (Version=%d, BindPhysicalInterface=%v), want (2, false)", migrated.Version, migrated.BindPhysicalInterface)
+	}
+
+	// Unresolved dialer-proxy node should work in direct single-hop mode and strip dialer-proxy.
+	s := DefaultStore()
+	directYAML := `
+proxy-groups:
+  - name: TransitPool
+    type: select
+    proxies:
+      - Hop-A
+      - Hop-B
+proxies:
+  - name: Home-ISP
+    type: socks5
+    server: 198.51.100.50
+    port: 1080
+    dialer-proxy: TransitPool
+  - name: Hop-A
+    type: socks5
+    server: 198.51.100.51
+    port: 1081
+  - name: Hop-B
+    type: socks5
+    server: 198.51.100.52
+    port: 1082
+`
+	if _, err := s.ImportWithPruned("ISP", "", []byte(directYAML), "", 0, ""); err != nil {
+		t.Fatalf("ImportWithPruned: %v", err)
+	}
+	var homeID, hopAID, hopBID string
+	for _, n := range s.Sources[0].Nodes {
+		switch n.Name {
+		case "Home-ISP":
+			homeID = n.ID
+		case "Hop-A":
+			hopAID = n.ID
+		case "Hop-B":
+			hopBID = n.ID
+		}
+	}
+	if homeID == "" || hopAID == "" || hopBID == "" {
+		t.Fatalf("missing imported node IDs")
+	}
+	if err := s.SetRouteHops([]RouteHop{{NodeID: homeID, Direct: true}}); err != nil {
+		t.Fatalf("SetRouteHops direct failed: %v", err)
+	}
+	if err := s.SetVMRouteHops("macOS-3Hop", []RouteHop{{NodeID: hopAID}, {NodeID: hopBID}, {NodeID: homeID, Direct: true}}); err != nil {
+		t.Fatalf("SetVMRouteHops 3-hop failed: %v", err)
+	}
+	raw, err := s.Runtime("", "", "")
+	if err != nil {
+		t.Fatalf("Runtime 3-hop + direct failed: %v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("yaml.Unmarshal runtime: %v", err)
+	}
+	proxies, _ := doc["proxies"].([]any)
+	foundStrippedDirect := false
+	foundVMHopB := false
+	for _, p := range proxies {
+		m, _ := p.(map[string]any)
+		if m["name"] == homeID {
+			if _, hasDialer := m["dialer-proxy"]; hasDialer {
+				t.Fatalf("expected direct exit %s to strip dialer-proxy, got %v", homeID, m["dialer-proxy"])
+			}
+			foundStrippedDirect = true
+		}
+		if name, _ := m["name"].(string); strings.HasPrefix(name, "vm-") && strings.HasSuffix(name, hopBID) {
+			foundVMHopB = true
+		}
+	}
+	if !foundStrippedDirect || !foundVMHopB {
+		t.Fatalf("foundStrippedDirect=%v foundVMHopB=%v in %+v", foundStrippedDirect, foundVMHopB, proxies)
+	}
+
+	// coreNameservers omits #REIMS when global Selected is empty.
+	s.Selected = ""
+	for _, ns := range s.coreNameservers() {
+		if strings.Contains(ns, "#") {
+			t.Fatalf("expected plain DoH URL when global Selected is empty, got %q", ns)
+		}
+	}
+
+	// relayGroupMatches recognizes Mihomo REST casing ("URLTest", "Fallback").
+	if !relayGroupMatches("URLTest", []string{"a", "b"}, ResolvedHop{Relay: &RelayGroup{Strategy: RelayStrategyURLTest}, Candidates: []string{"a", "b"}}) {
+		t.Fatal("relayGroupMatches rejected URLTest")
+	}
+	if !relayGroupMatches("Fallback", []string{"a", "b"}, ResolvedHop{Relay: &RelayGroup{Strategy: RelayStrategyFallback}, Candidates: []string{"a", "b"}}) {
+		t.Fatal("relayGroupMatches rejected Fallback")
 	}
 }

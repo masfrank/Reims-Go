@@ -144,8 +144,17 @@ func isProxyTransportErr(err error) bool {
 	if err == nil {
 		return false
 	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "socks5") ||
+	return s == "eof" ||
+		strings.HasSuffix(s, ": eof") ||
+		strings.Contains(s, "unexpected eof") ||
+		strings.Contains(s, "forcibly closed") ||
+		strings.Contains(s, "connection reset") ||
+		strings.Contains(s, "broken pipe") ||
+		strings.Contains(s, "socks5") ||
 		strings.Contains(s, "http connect") ||
 		strings.Contains(s, "connection refused") ||
 		strings.Contains(s, "no connection could be made") ||
@@ -447,7 +456,9 @@ func RunAudit(ctx context.Context, req AuditRequest) StatusReport {
 	checks, overall, distinctIPs, countries, needsApproval, reason := EvaluateExit(
 		policy, snap, err, dialFailed, req.State.History, effectivePin, req.State.ApprovedAt, now,
 	)
-	dnsCheck := ProbeDNS(probeCtx, dialer, req.Runtime, req.TestTLSConf)
+	dnsCtx, dnsCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer dnsCancel()
+	dnsCheck := ProbeDNS(dnsCtx, dialer, req.Runtime, req.TestTLSConf)
 	checks = append(checks, dnsCheck, ipv6Check, stunCheck)
 
 	if dnsCheck.Verdict == VerdictFail || ipv6Check.Verdict == VerdictFail || stunCheck.Verdict == VerdictFail {

@@ -59,6 +59,18 @@ test('proxyRoute helpers build, validate, reorder, and format routes', () => {
   const swapped = mod.swapTwoHopRoute([mod.nodeHop('n1'), mod.nodeHop('n2')])
   assert.deepEqual(mod.serializeRouteHops(swapped), [{ node_id: 'n2' }, { node_id: 'n1' }])
 
+  const directExit = mod.nodeHop('n1', true)
+  assert.deepEqual(directExit, { node_id: 'n1', direct: true })
+  assert.deepEqual(mod.serializeRouteHops([mod.nodeHop('n1')]), [{ node_id: 'n1', direct: true }])
+  assert.equal(
+    mod.validateRouteHops([directExit], {
+      findNode: () => ({ relay_required: true }),
+      sourceCount: () => 0,
+      isZh: false,
+    }),
+    '',
+  )
+
   const errMsg = mod.validateRouteHops([transit], {
     findNode: () => ({}),
     sourceCount: () => 2,

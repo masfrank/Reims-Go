@@ -204,12 +204,17 @@ func downloadCoreWithSpec(
 		return CoreMeta{}, err
 	}
 	destPath := CoreBinaryPath(dataRoot)
-	if err := atomicfile.Write(destPath, binBytes, 0o755); err != nil {
-		return CoreMeta{}, fmt.Errorf("写入 Mihomo 内核失败: %w", err)
+	stagedPath := destPath + ".staging"
+	if err := atomicfile.Write(stagedPath, binBytes, 0o755); err != nil {
+		return CoreMeta{}, fmt.Errorf("写入 Mihomo 暂存内核失败: %w", err)
 	}
-	detected, err := runCoreVersion(ctx, destPath)
+	defer func() { _ = os.Remove(stagedPath) }()
+	detected, err := runCoreVersion(ctx, stagedPath)
 	if err != nil {
 		return CoreMeta{}, fmt.Errorf("Mihomo 内核校验启动失败: %w", err)
+	}
+	if err := atomicfile.Write(destPath, binBytes, 0o755); err != nil {
+		return CoreMeta{}, fmt.Errorf("写入 Mihomo 内核失败: %w", err)
 	}
 	if licenseURL != "" && licenseSHA != "" {
 		licenseCache := filepath.Join(cacheDir, "mihomo-"+CoreVersion+".LICENSE")

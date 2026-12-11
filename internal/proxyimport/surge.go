@@ -389,7 +389,14 @@ func surgeData(root, file string) ([]byte, string, error) {
 		if !ok || len(positional) < 2 {
 			continue
 		}
-		groups = append(groups, map[string]any{"name": name, "type": "select", "proxies": positional[1:]})
+		groupType := "select"
+		switch strings.ToLower(strings.TrimSpace(positional[0])) {
+		case "fallback":
+			groupType = "fallback"
+		case "url-test":
+			groupType = "url-test"
+		}
+		groups = append(groups, map[string]any{"name": name, "type": groupType, "proxies": positional[1:]})
 	}
 	var notes []string
 	if remote > 0 {

@@ -26,6 +26,7 @@ type managementRelay struct {
 	outPort, inPort int
 	vmDir, qemuPath string
 	authFn          managementPeerAuth
+	isolateProxy    bool
 	ctx             context.Context
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
@@ -51,7 +52,7 @@ func listenManagementEndpoint(sockPath string, port int) (net.Listener, string, 
 	return l, sockPath, 0, nil
 }
 
-func newManagementRelay(outSock, inSock string, outPort, inPort int, vmDir, qemuPath string, authFn managementPeerAuth) (*managementRelay, error) {
+func newManagementRelay(outSock, inSock string, outPort, inPort int, vmDir, qemuPath string, authFn managementPeerAuth, isolateProxy bool) (*managementRelay, error) {
 	if err := requireUnixManagement(outSock, inSock, outPort, inPort); err != nil {
 		return nil, err
 	}
@@ -72,17 +73,18 @@ func newManagementRelay(outSock, inSock string, outPort, inPort int, vmDir, qemu
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &managementRelay{
-		out:      out,
-		in:       in,
-		outSock:  gotOutSock,
-		inSock:   gotInSock,
-		outPort:  gotOutPort,
-		inPort:   gotInPort,
-		vmDir:    vmDir,
-		qemuPath: qemuPath,
-		authFn:   authFn,
-		ctx:      ctx,
-		cancel:   cancel,
+		out:          out,
+		in:           in,
+		outSock:      gotOutSock,
+		inSock:       gotInSock,
+		outPort:      gotOutPort,
+		inPort:       gotInPort,
+		vmDir:        vmDir,
+		qemuPath:     qemuPath,
+		authFn:       authFn,
+		isolateProxy: isolateProxy,
+		ctx:          ctx,
+		cancel:       cancel,
 	}
 	r.wg.Add(2)
 	go r.acceptInput()
@@ -145,14 +147,18 @@ func (r *managementRelay) serveInput(conn net.Conn) {
 		return
 	}
 	r.mu.Lock()
-	if r.closed || r.inConn != nil {
+	if r.closed {
 		r.mu.Unlock()
 		return
 	}
+	prevIn := r.inConn
 	r.inConn = conn
 	queued := r.earlyFrames
 	r.earlyFrames = nil
 	r.mu.Unlock()
+	if prevIn != nil {
+		_ = prevIn.Close()
+	}
 
 	for _, pkt := range queued {
 		if !r.writePacket(conn, pkt) {
@@ -199,12 +205,16 @@ func (r *managementRelay) serveOutput(conn net.Conn) {
 		return
 	}
 	r.mu.Lock()
-	if r.closed || r.outConn != nil {
+	if r.closed {
 		r.mu.Unlock()
 		return
 	}
+	prevOut := r.outConn
 	r.outConn = conn
 	r.mu.Unlock()
+	if prevOut != nil {
+		_ = prevOut.Close()
+	}
 	r.forward(conn)
 	r.mu.Lock()
 	if r.outConn == conn {
@@ -243,6 +253,9 @@ func (r *managementRelay) forward(conn net.Conn) {
 			return
 		}
 		stripManagementRoutes(frame)
+		if r.isolateProxy && !isAllowedIsolatedManagementFrame(frame) {
+			continue
+		}
 		packet := make([]byte, 4+len(frame))
 		copy(packet[:4], size[:])
 		copy(packet[4:], frame)
@@ -318,8 +331,37 @@ func stripManagementRoutes(frame []byte) {
 	// IPv4 UDP 允许零校验和，报文长度及 IP 头不变。
 }
 
+func isAllowedIsolatedManagementFrame(frame []byte) bool {
+	if len(frame) < 14 {
+		return false
+	}
+	etherType := binary.BigEndian.Uint16(frame[12:14])
+	if etherType == 0x0806 {
+		return true
+	}
+	if etherType != 0x0800 {
+		return false
+	}
+	ip := frame[14:]
+	if len(ip) < 20 || ip[0]>>4 != 4 {
+		return false
+	}
+	// Management NIC in proxy mode may only exchange ARP and host-agent/DHCP packets with 10.0.2.2;
+	// drop 10.0.2.3 (SLIRP host DNS) and any routed external internet traffic.
+	if ip[12] != 10 || ip[13] != 0 || ip[14] != 2 || ip[15] != 2 {
+		return false
+	}
+	if ip[9] == 17 && binary.BigEndian.Uint16(ip[6:8])&0x3fff == 0 {
+		hdrLen := int(ip[0]&15) * 4
+		if hdrLen >= 20 && len(ip) >= hdrLen+4 && binary.BigEndian.Uint16(ip[hdrLen:hdrLen+2]) == 53 {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *managementRelay) matches(cfg VMConfig) bool {
-	if r.vmDir != cfg.VMDir || r.qemuPath != cfg.QEMUPath {
+	if r.vmDir != cfg.VMDir || r.qemuPath != cfg.QEMUPath || r.isolateProxy != cfg.IsolateProxy {
 		return false
 	}
 	return r.outSock == cfg.ManagementOutSock && r.inSock == cfg.ManagementInSock
@@ -365,6 +407,7 @@ func (s *Server) EnsureManagementNetwork(cfg VMConfig) (VMConfig, error) {
 		cfg.VMDir,
 		cfg.QEMUPath,
 		nil,
+		cfg.IsolateProxy,
 	)
 	if err != nil {
 		return cfg, networkmsg.Error("management_channel", err)

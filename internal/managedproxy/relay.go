@@ -32,12 +32,14 @@ type RelayGroup struct {
 // RouteHop represents one hop from entry to exit in an explicit proxy chain.
 type RouteHop struct {
 	NodeID string      `json:"node_id,omitempty"`
+	Direct bool        `json:"direct,omitempty"`
 	Relay  *RelayGroup `json:"relay,omitempty"`
 }
 
 // ResolvedHop holds validated routing metadata ready for Mihomo YAML and UI status.
 type ResolvedHop struct {
 	NodeID         string      `json:"node_id,omitempty"`
+	Direct         bool        `json:"direct,omitempty"`
 	Relay          *RelayGroup `json:"relay,omitempty"`
 	GroupName      string      `json:"group_name,omitempty"`
 	Candidates     []string    `json:"-"`
@@ -71,6 +73,7 @@ func cloneRouteHops(hops []RouteHop) []RouteHop {
 	for i, h := range hops {
 		out[i] = RouteHop{
 			NodeID: h.NodeID,
+			Direct: h.Direct,
 			Relay:  cloneRelayGroup(h.Relay),
 		}
 	}
@@ -250,7 +253,7 @@ func (s Store) validateFixedHops(selected string, routeHops []RouteHop, blocked 
 			if !ok {
 				return nil, errors.New("代理链中的节点已被移除，请重新选择；原配置已保留")
 			}
-			if i == 0 && n.NeedsRelay() {
+			if i == 0 && n.NeedsRelay() && !hop.Direct {
 				return nil, ErrRelayRequired
 			}
 			if fixedNodes[hop.NodeID] {
@@ -278,7 +281,7 @@ func (s Store) expandResolvedHops(
 	resolved := make([]ResolvedHop, len(routeHops))
 	for i, hop := range routeHops {
 		if hop.Relay == nil {
-			resolved[i] = ResolvedHop{NodeID: hop.NodeID}
+			resolved[i] = ResolvedHop{NodeID: hop.NodeID, Direct: hop.Direct}
 			continue
 		}
 		candidates, err := s.resolveRelayCandidates(i, hop.Relay, fixedNodes, usedSources, relayClaimed, blocked, minRelayNodes)
@@ -388,7 +391,8 @@ func compileHopsTarget(hops []RouteHop, blocked map[string]string, prefix string
 		return "", nil, nil, errors.New("请先选择有效的最终出口")
 	}
 	hasRelay := slices.ContainsFunc(hops, func(h RouteHop) bool { return h.Relay != nil })
-	if !hasRelay {
+	hasDirect := slices.ContainsFunc(hops, func(h RouteHop) bool { return h.Direct })
+	if !hasRelay && !hasDirect {
 		ids := make([]string, len(hops))
 		for i, h := range hops {
 			if h.NodeID == "" {
@@ -407,7 +411,11 @@ func compileHopsTarget(hops []RouteHop, blocked map[string]string, prefix string
 		return sel, ch, nil, nil
 	}
 	cloned := cloneRouteHops(hops)
-	if _, err := s.resolveRouteFor(prefix, last.NodeID, nil, cloned, blocked, 2); err != nil {
+	minRelay := 1
+	if hasRelay {
+		minRelay = 2
+	}
+	if _, err := s.resolveRouteFor(prefix, last.NodeID, nil, cloned, blocked, minRelay); err != nil {
 		return "", nil, nil, err
 	}
 	return last.NodeID, nil, cloned, nil
@@ -658,5 +666,9 @@ func relayGroupMatches(groupType string, members []string, hop ResolvedHop) bool
 	if hop.Relay == nil {
 		return false
 	}
-	return strings.EqualFold(groupType, relayMihomoGroupType(hop.Relay.Strategy)) && slices.Equal(members, hop.Candidates)
+	want := relayMihomoGroupType(hop.Relay.Strategy)
+	typeOK := strings.EqualFold(groupType, want) ||
+		(hop.Relay.Strategy == RelayStrategyURLTest && strings.EqualFold(groupType, "URLTest")) ||
+		(hop.Relay.Strategy == RelayStrategyFallback && strings.EqualFold(groupType, "Fallback"))
+	return typeOK && slices.Equal(members, hop.Candidates)
 }

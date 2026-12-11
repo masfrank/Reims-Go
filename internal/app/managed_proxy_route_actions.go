@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/egressguard"
 	"github.com/Nwflower/reims-go/internal/managedproxy"
+	"github.com/Nwflower/reims-go/internal/proxybridge"
 )
 
 // ApplyManagedProxyRoute validates, saves, activates, and starts Mihomo on req.
@@ -82,6 +85,7 @@ func (a *App) SetVMManagedProxyRoute(vmName string, req managedproxy.VMRouteRequ
 		a.managedProxyMu.Unlock()
 		return nil, err
 	}
+	prevPort := store.Port
 	if req.Clear {
 		store.ClearVMRoute(vmName)
 	} else {
@@ -103,22 +107,21 @@ func (a *App) SetVMManagedProxyRoute(vmName string, req managedproxy.VMRouteRequ
 			return nil, err
 		}
 	}
-	if store.Active {
-		ctx, cancel := context.WithTimeout(a.baseCtx(), 25*time.Second)
-		defer cancel()
-		if err := a.reloadCoreWithStoreLocked(ctx, &store, dataRoot); err != nil {
-			a.managedProxyMu.Unlock()
-			return nil, err
-		}
-	} else if err := store.Save(dataRoot); err != nil {
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 25*time.Second)
+	defer cancel()
+	if _, err := a.syncCoreAfterStoreChangeLocked(ctx, &store, dataRoot); err != nil {
 		a.managedProxyMu.Unlock()
 		return nil, err
 	}
 	status := a.buildManagedProxyStatusLocked(store, dataRoot)
+	scope := vmName
+	if store.Port != prevPort {
+		scope = ""
+	}
 	a.managedProxyMu.Unlock()
 
-	a.forceResetProxyBridgeEpochs(vmName, "vm managed proxy route updated")
-	a.onProxySettingsChanged(vmName)
+	a.forceResetProxyBridgeEpochs(scope, "vm managed proxy route updated")
+	a.onProxySettingsChanged(scope)
 	a.emit("reims:proxy-updated", true)
 	return map[string]any{"status": status}, nil
 }
@@ -168,13 +171,79 @@ func (a *App) ProbeManagedProxyDelay(nodeIDs []string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(a.baseCtx(), 30*time.Second)
+	checkCtx, checkCancel := context.WithTimeout(a.baseCtx(), 3*time.Second)
+	ok, _ := mgr.Running(checkCtx, store)
+	checkCancel()
+	if !ok {
+		return nil, errors.New("内置 Mihomo 核心未运行，请先选择并应用出口节点")
+	}
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 60*time.Second)
 	defer cancel()
 	results, best, err := mgr.ProbeBatchDelay(ctx, store, nodeIDs)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"results": results, "best": best}, nil
+}
+
+// ProbeManagedProxyExit probes live external exit IP/geo through Mihomo's local SOCKS5 port.
+func (a *App) ProbeManagedProxyExit(vmName string) (map[string]any, error) {
+	vmName = strings.TrimSpace(vmName)
+	a.managedProxyMu.Lock()
+	dataRoot := a.managedProxyDataRoot()
+	store, err := managedproxy.Load(dataRoot)
+	if err != nil {
+		a.managedProxyMu.Unlock()
+		return nil, err
+	}
+	if !store.Active && (vmName == "" || !store.HasVMRoute(vmName)) {
+		a.managedProxyMu.Unlock()
+		return nil, errors.New("内置代理尚未激活，请先选择并应用出口节点")
+	}
+	mgr := a.ensureManagedProxyLocked(dataRoot)
+	checkCtx, checkCancel := context.WithTimeout(a.baseCtx(), 3*time.Second)
+	ok, _ := mgr.Running(checkCtx, store)
+	checkCancel()
+	if !ok {
+		a.managedProxyMu.Unlock()
+		return nil, errors.New("内置 Mihomo 核心未运行，请先应用或重启核心")
+	}
+	port := store.Port
+	user, pass := store.VMCredentials(vmName)
+	a.managedProxyMu.Unlock()
+
+	endpoints := a.resolveEgressPolicy(vmName).Endpoints
+	dialer := proxybridge.NewDialer(proxybridge.RuntimeConfig{
+		ProxyType: "socks5",
+		Host:      "127.0.0.1",
+		Port:      port,
+		Username:  user,
+		Password:  pass,
+	})
+	probeCtx, cancel := context.WithTimeout(a.baseCtx(), 15*time.Second)
+	defer cancel()
+	snap, dialFailed, err := egressguard.ProbeExit(probeCtx, dialer, endpoints, nil)
+	if err != nil || snap == nil {
+		if dialFailed && err != nil {
+			return nil, fmt.Errorf("无法经内置 Mihomo 代理建立连接，请检查当前出口节点是否可用：%w", err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("未获取到出口 IP 信息，请重试")
+	}
+	return map[string]any{
+		"ip":          snap.IP,
+		"country":     snap.Country,
+		"region":      snap.Region,
+		"city":        snap.City,
+		"timezone":    snap.Timezone,
+		"asn":         snap.ASN,
+		"org":         snap.Org,
+		"source":      snap.Source,
+		"observed_at": snap.ObservedAt,
+		"endpoint":    fmt.Sprintf("127.0.0.1:%d", port),
+	}, nil
 }
 
 // GetManagedProxyRuntimeDetails returns live connections, sanitized logs, and core version.

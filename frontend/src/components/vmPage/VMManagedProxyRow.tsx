@@ -6,6 +6,7 @@ import type { Locale } from '../../types'
 import { PopupSelect } from '../../ui/settings'
 import type { ToastInput } from '../../ui/toast'
 import { api, events } from '../../wails'
+import { nodeHop } from '../proxy/proxyRoute'
 
 interface Props {
   locale: Locale
@@ -66,7 +67,7 @@ export const VMManagedProxyRow: React.FC<Props> = ({
     if (disabled || saving) return
     setSaving(true)
     try {
-      const res = await api.SetVMManagedProxyRoute(vmName, nextID ? { node_id: nextID } : { clear: true })
+      const res = await api.SetVMManagedProxyRoute(vmName, nextID ? { hops: [nodeHop(nextID, true)] } : { clear: true })
       if (res.status) setStatus(res.status)
       onToast({ kind: 'ok', title: tr('mpVMRouteSaved', { name: vmName }) })
     } catch (e) {
@@ -97,6 +98,7 @@ export const VMManagedProxyRow: React.FC<Props> = ({
           : vmTarget
             ? tr('mpRowDedicatedActive', { target: vmTarget })
             : tr('mpRowFollowing', { target: globalTarget })}
+        {status?.running && status.endpoint ? tr('mpRowEndpointHint', { endpoint: status.endpoint }) : ''}
       </div>
     </div>
   )

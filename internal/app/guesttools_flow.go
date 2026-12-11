@@ -92,6 +92,7 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 			}
 			cfg.VMDir = vmDir
 			cfg.QEMUPath = a.activeQemuPath()
+			cfg.IsolateProxy = networkMode[0] == "proxy"
 			cfg, err = srv.EnsureManagementNetwork(cfg)
 			if err == nil && (previousOut != cfg.ManagementOutPort || previousIn != cfg.ManagementInPort || previousOutSock != cfg.ManagementOutSock || previousInSock != cfg.ManagementInSock) {
 				err = guesttools.SaveVMConfig(vmDir, cfg)
@@ -309,6 +310,7 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 		((networkMode[0] == "bridge" && a.npcapPluginEnabled()) || (networkMode[0] == "proxy" && a.proxyPluginEnabled())) {
 		cfg.VMDir = vmDir
 		cfg.QEMUPath = a.activeQemuPath()
+		cfg.IsolateProxy = networkMode[0] == "proxy"
 		if _, err := srv.EnsureManagementNetwork(cfg); err != nil {
 			a.emitVMLog(name, networkmsg.Text(a.locale(), "log.management_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
 			return

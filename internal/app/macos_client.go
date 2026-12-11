@@ -221,6 +221,7 @@ func (a *App) restoreVMNetworkChannels(ctx context.Context, c *reims.Client, d r
 		}
 		cfg.VMDir = d.Directory
 		cfg.QEMUPath = a.activeQemuPath()
+		cfg.IsolateProxy = d.NetworkMode == "proxy"
 		if _, err := srv.EnsureManagementNetwork(cfg); err != nil {
 			return err
 		}

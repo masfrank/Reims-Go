@@ -1,4 +1,4 @@
-import { Activity, PauseCircle, Power, RefreshCw } from 'lucide-react'
+import { Activity, PauseCircle, Play, Power, RefreshCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import '../../i18n/domains/vm.gen'
 import { type I18nKey, t } from '../../i18n'
@@ -45,15 +45,16 @@ export const ProxyDiagnosticsTab: React.FC<Props> = ({
   const [details, setDetails] = useState<ManagedProxyRuntimeDetails | null>(null)
   const [loading, setLoading] = useState(false)
   const [stopping, setStopping] = useState<'stop' | 'deactivate' | null>(null)
+  const [starting, setStarting] = useState(false)
   const [autoPort, setAutoPort] = useState(status?.auto_port ?? true)
   const [portInput, setPortInput] = useState(String(status?.port || 17896))
-  const [bindIface, setBindIface] = useState(status?.bind_physical_interface ?? true)
+  const [bindIface, setBindIface] = useState(status?.bind_physical_interface ?? false)
   const [savingNet, setSavingNet] = useState(false)
 
   useEffect(() => {
     setAutoPort(status?.auto_port ?? true)
     if (status?.port) setPortInput(String(status.port))
-    setBindIface(status?.bind_physical_interface ?? true)
+    setBindIface(status?.bind_physical_interface ?? false)
   }, [status?.auto_port, status?.port, status?.bind_physical_interface])
 
   const loadDetails = async () => {
@@ -86,13 +87,50 @@ export const ProxyDiagnosticsTab: React.FC<Props> = ({
     }
   }
 
+  const handleStartCore = async () => {
+    if (starting) return
+    setStarting(true)
+    try {
+      const parsedPort = autoPort ? undefined : Number(portInput)
+      if (status?.selected) {
+        const hops = status.route_hops?.length
+          ? status.route_hops.map((h) => (h.relay ? { relay: h.relay } : { node_id: h.node_id, direct: h.direct }))
+          : undefined
+        const res = await api.ApplyManagedProxyRoute({
+          hops,
+          node_ids: hops ? undefined : status.chain?.length ? status.chain : [status.selected],
+          auto_port: autoPort,
+          port: parsedPort,
+          bind_physical_interface: bindIface,
+        })
+        onToast({ kind: 'ok', title: tr('mpDiagCoreStartedToast') })
+        onUpdated(res.status)
+      } else {
+        const vmEntry = Object.entries(status?.vm_routes ?? {})[0]
+        if (vmEntry) {
+          const [vmName, vr] = vmEntry
+          const res = await api.SetVMManagedProxyRoute(vmName, {
+            hops: vr.route_hops,
+            node_ids: vr.route_hops?.length ? undefined : vr.chain?.length ? vr.chain : vr.selected ? [vr.selected] : undefined,
+          })
+          onToast({ kind: 'ok', title: tr('mpDiagCoreStartedToast') })
+          onUpdated(res.status)
+        }
+      }
+    } catch (e) {
+      onError(tr('mpDiagStartCore'), e)
+    } finally {
+      setStarting(false)
+    }
+  }
+
   const handleApplyListener = async () => {
     if (!status?.selected || savingNet) return
     setSavingNet(true)
     try {
       const parsedPort = autoPort ? undefined : Number(portInput)
       const hops = status.route_hops?.length
-        ? status.route_hops.map((h) => (h.relay ? { relay: h.relay } : { node_id: h.node_id }))
+        ? status.route_hops.map((h) => (h.relay ? { relay: h.relay } : { node_id: h.node_id, direct: h.direct }))
         : undefined
       const res = await api.ApplyManagedProxyRoute({
         hops,
@@ -109,6 +147,8 @@ export const ProxyDiagnosticsTab: React.FC<Props> = ({
       setSavingNet(false)
     }
   }
+
+  const canStartCore = !status?.running && Boolean(status?.core_available) && (Boolean(status?.selected) || Object.keys(status?.vm_routes ?? {}).length > 0)
 
   const snap: ManagedProxyConnectionsSnapshot = details?.connections ?? {
     upload_total: 0,
@@ -127,6 +167,17 @@ export const ProxyDiagnosticsTab: React.FC<Props> = ({
             <span>{tr('mpDiagPortTitle')}</span>
           </div>
           <div className="mp-toolbar">
+            {canStartCore && (
+              <Button
+                variant="primary"
+                busy={starting}
+                disabled={stopping !== null}
+                icon={<Play size={13} />}
+                onClick={() => void handleStartCore()}
+              >
+                {tr('mpDiagStartCore')}
+              </Button>
+            )}
             <Button
               variant="secondary"
               busy={stopping === 'stop'}

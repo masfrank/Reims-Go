@@ -3,6 +3,7 @@ package egressguard
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -276,5 +277,23 @@ func TestProbeDNSFailureTraceFallbackAndAutoPinOff(t *testing.T) {
 	}
 	if rep.Snapshot.Country != "US" || rep.Snapshot.ASN != "AS13335" {
 		t.Fatalf("expected XX trace fallback merge + AS extraction, got %+v", rep.Snapshot)
+	}
+}
+
+func TestIsProxyTransportErrEOFAndReset(t *testing.T) {
+	for _, err := range []error{
+		io.EOF,
+		io.ErrUnexpectedEOF,
+		errors.New("EOF"),
+		errors.New("dial socks5: EOF"),
+		errors.New("wsarecv: An existing connection was forcibly closed by the remote host"),
+		errors.New("write tcp: connection reset by peer"),
+	} {
+		if !isProxyTransportErr(err) {
+			t.Fatalf("expected isProxyTransportErr(%v) = true", err)
+		}
+	}
+	if isProxyTransportErr(nil) || isProxyTransportErr(errors.New("unexpected json syntax")) {
+		t.Fatal("expected non-transport error to return false")
 	}
 }

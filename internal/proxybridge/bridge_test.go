@@ -371,3 +371,66 @@ func TestDefaultResidentialNetworkProfileAndMAC(t *testing.T) {
 		t.Fatalf("unexpected residential IP subnet defaults: gw=%s guest=%s subnet=%s", GatewayIP, GuestIP, GuestSubnet)
 	}
 }
+
+func TestHandleDHCPFrameUnicastBroadcastAndInform(t *testing.T) {
+	gwMAC := net.HardwareAddr{0x06, 0x8a, 0x4c, 0x21, 0x68, 0x01}
+	clientMAC := net.HardwareAddr{0x02, 0x11, 0x22, 0x33, 0x44, 0x55}
+
+	makeDiscoverOrInform := func(msgType byte, flags uint16, ciaddr [4]byte) []byte {
+		req := make([]byte, 244)
+		req[0] = dhcpOpRequest
+		req[1] = 1
+		req[2] = 6
+		copy(req[4:8], []byte{0xde, 0xad, 0xbe, 0xef})
+		binary.BigEndian.PutUint16(req[10:12], flags)
+		copy(req[12:16], ciaddr[:])
+		copy(req[28:34], clientMAC)
+		binary.BigEndian.PutUint32(req[236:240], dhcpMagicCookie)
+		req[240] = 53
+		req[241] = 1
+		req[242] = msgType
+		req[243] = 255
+		return buildUDPv4EthernetFrame(clientMAC, gwMAC, [4]byte{0, 0, 0, 0}, [4]byte{255, 255, 255, 255}, 68, 67, req)
+	}
+
+	// Unicast initial DISCOVER (flags=0, ciaddr=0) should reply to GuestIP + clientMAC.
+	uniFrame := handleDHCPFrame(makeDiscoverOrInform(dhcpMsgDiscover, 0, [4]byte{}), gwMAC)
+	if uniFrame == nil {
+		t.Fatal("expected DHCPOFFER reply")
+	}
+	uniEth := header.Ethernet(uniFrame)
+	uniIP := header.IPv4(uniFrame[header.EthernetMinimumSize:])
+	if !bytes.Equal([]byte(uniEth.DestinationAddress()), clientMAC) {
+		t.Fatalf("unicast dst MAC = %s, want %s", uniEth.DestinationAddress(), clientMAC)
+	}
+	if uniIP.DestinationAddress() != tcpip.AddrFrom4Slice(GuestIP.AsSlice()) {
+		t.Fatalf("unicast dst IP = %s, want %s", uniIP.DestinationAddress(), GuestIP)
+	}
+
+	// Broadcast flag (0x8000) should reply to 255.255.255.255 + ff:ff:ff:ff:ff:ff.
+	bcastFrame := handleDHCPFrame(makeDiscoverOrInform(dhcpMsgDiscover, 0x8000, [4]byte{}), gwMAC)
+	if bcastFrame == nil {
+		t.Fatal("expected broadcast DHCPOFFER reply")
+	}
+	bcastIP := header.IPv4(bcastFrame[header.EthernetMinimumSize:])
+	if bcastIP.DestinationAddress() != tcpip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		t.Fatalf("broadcast dst IP = %s, want 255.255.255.255", bcastIP.DestinationAddress())
+	}
+
+	// DHCPINFORM should reply with DHCPACK and leave yiaddr=0.0.0.0.
+	informFrame := handleDHCPFrame(makeDiscoverOrInform(dhcpMsgInform, 0, GuestIP.As4()), gwMAC)
+	if informFrame == nil {
+		t.Fatal("expected DHCPACK reply to DHCPINFORM")
+	}
+	informIP := header.IPv4(informFrame[header.EthernetMinimumSize:])
+	if informIP.DestinationAddress() != tcpip.AddrFrom4Slice(GuestIP.AsSlice()) {
+		t.Fatalf("DHCPINFORM dst IP = %s, want %s", informIP.DestinationAddress(), GuestIP)
+	}
+	dhcpReply := header.UDP(informFrame[header.EthernetMinimumSize+header.IPv4MinimumSize:]).Payload()
+	if !bytes.Equal(dhcpReply[16:20], []byte{0, 0, 0, 0}) {
+		t.Fatalf("DHCPINFORM ACK yiaddr = %v, want [0 0 0 0]", dhcpReply[16:20])
+	}
+	if got := parseDHCPMessageType(dhcpReply[240:]); got != dhcpMsgAck {
+		t.Fatalf("DHCPINFORM reply msgType = %d, want %d (ACK)", got, dhcpMsgAck)
+	}
+}

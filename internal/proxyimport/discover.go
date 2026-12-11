@@ -321,11 +321,14 @@ func readWithin(root, relative string) ([]byte, error) {
 
 func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 	var input struct {
-		DNS       yaml.Node        `yaml:"dns"`
-		Proxies   []map[string]any `yaml:"proxies"`
-		Payload   []map[string]any `yaml:"payload"`
-		Providers map[string]struct {
-			Path string `yaml:"path"`
+		DNS         yaml.Node        `yaml:"dns"`
+		Proxies     []map[string]any `yaml:"proxies"`
+		Payload     []map[string]any `yaml:"payload"`
+		ProxyGroups []map[string]any `yaml:"proxy-groups"`
+		Providers   map[string]struct {
+			Type    string           `yaml:"type"`
+			Path    string           `yaml:"path"`
+			Payload []map[string]any `yaml:"payload"`
 		} `yaml:"proxy-providers"`
 	}
 	if yaml.Unmarshal(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}), &input) != nil {
@@ -364,6 +367,9 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		}
 	}
 	output := map[string]any{"proxies": unique}
+	if len(input.ProxyGroups) > 0 {
+		output["proxy-groups"] = input.ProxyGroups
+	}
 	if len(nodeDNS) > 0 {
 		output["dns"] = map[string]any{"proxy-server-nameserver": nodeDNS}
 	}
@@ -379,7 +385,9 @@ func loadLocalProviders(
 	root, providers string,
 	total int,
 	defs map[string]struct {
-		Path string `yaml:"path"`
+		Type    string           `yaml:"type"`
+		Path    string           `yaml:"path"`
+		Payload []map[string]any `yaml:"payload"`
 	},
 	dest *[]map[string]any,
 ) int {
@@ -390,8 +398,17 @@ func loadLocalProviders(
 	sort.Strings(names)
 	missing := 0
 	for i, name := range names {
-		p, ok := providerPath(root, providers, defs[name].Path)
-		if i >= 32 || !ok {
+		if i >= 32 {
+			missing++
+			continue
+		}
+		def := defs[name]
+		if strings.EqualFold(strings.TrimSpace(def.Type), "inline") && len(def.Payload) > 0 {
+			*dest = append(*dest, def.Payload...)
+			continue
+		}
+		p, ok := providerPath(root, providers, def.Path)
+		if !ok {
 			missing++
 			continue
 		}

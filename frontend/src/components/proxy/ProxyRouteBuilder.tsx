@@ -70,7 +70,8 @@ export const ProxyRouteBuilder: React.FC<Props> = ({
   const setChainMode = (mode: 'single' | 'chain') => {
     if (mode === 'single') {
       const exitHop = draftHops[draftHops.length - 1]
-      onChangeDraft(exitHop ? [exitHop] : firstUsableNodeId ? [nodeHop(firstUsableNodeId)] : [])
+      const targetId = exitHop?.node_id || firstUsableNodeId
+      onChangeDraft(targetId ? [nodeHop(targetId, true)] : [])
       return
     }
     if (draftHops.length >= 2) return
@@ -154,6 +155,8 @@ export const ProxyRouteBuilder: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {!isChain && <div className="mp-muted">{tr('mpRouteSingleHint')}</div>}
 
       {draftHops.length > 0 && (
         <div className="mp-flow-bar">

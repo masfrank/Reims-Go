@@ -21,7 +21,7 @@ import type {
 } from './types'
 import type {
   ApplyManagedProxyRouteRequest, ImportManagedProxySourceRequest, LocalProxyConfig, ManagedProxyActionResult,
-  ManagedProxyDelayResponse, ManagedProxyRuntimeDetails, ManagedProxyStatus, VMManagedProxyRouteRequest,
+  ManagedProxyDelayResponse, ManagedProxyExitResult, ManagedProxyRuntimeDetails, ManagedProxyStatus, VMManagedProxyRouteRequest,
 } from './lib/managedProxyTypes'
 
 type AnyFn = (...args: never[]) => unknown
@@ -217,6 +217,7 @@ export const api = {
   SetVMManagedProxyRoute: boundGo.SetVMManagedProxyRoute as (vmName: string, req: VMManagedProxyRouteRequest) => Promise<ManagedProxyActionResult>,
   StopManagedProxyCore: boundGo.StopManagedProxyCore as (deactivate: boolean) => Promise<ManagedProxyActionResult>,
   ProbeManagedProxyDelay: boundGo.ProbeManagedProxyDelay as (nodeIDs: string[]) => Promise<ManagedProxyDelayResponse>,
+  ProbeManagedProxyExit: boundGo.ProbeManagedProxyExit as (vmName: string) => Promise<ManagedProxyExitResult>,
   GetManagedProxyRuntimeDetails: boundGo.GetManagedProxyRuntimeDetails as () => Promise<ManagedProxyRuntimeDetails>,
 }
 
