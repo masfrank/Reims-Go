@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host/sessionoverlay"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
+	"github.com/Nwflower/reims-go/internal/managedproxy"
 	"github.com/Nwflower/reims-go/internal/packetbridge"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/market"
@@ -102,11 +103,17 @@ type App struct {
 	packetMu             sync.Mutex
 	packetBridges        map[string]*packetbridge.Bridge
 	packetBridgesStopped bool
-	proxyMu              sync.Mutex
-	proxyBridges         map[string]*proxybridge.Bridge
-	proxyProviderVMs     map[string]string
-	proxyBridgesStopped  bool
-	proxyVMOpLocks       map[string]*sync.Mutex
+	proxyMu                     sync.Mutex
+	proxyBridges                map[string]*proxybridge.Bridge
+	managedProxyVMs             map[string]bool
+	proxyBridgesStopped         bool
+	proxyVMOpLocks              map[string]*sync.Mutex
+	managedProxyMu              sync.Mutex
+	managedProxy                *managedproxy.Manager
+	managedProxyRoot            string
+	pendingProxyRefresh         *pendingProxyRefresh
+	managedProxySessionKey      []byte
+	managedProxyManuallyStopped bool
 	egressMu             sync.Mutex
 	egressOpMu           sync.Mutex
 	egressOpLocks        map[string]*sync.Mutex
@@ -292,6 +299,7 @@ func (a *App) startup(ctx context.Context) {
 	a.initPlugins()
 	a.syncFullscreenHotkeyTargets()
 	a.syncAspectLockTargets()
+	go a.runManagedProxyLoops(pollCtx)
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -354,6 +362,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 func (a *App) shutdown(ctx context.Context) {
 	a.closePacketBridges()
 	a.closeProxyBridges()
+	a.stopManagedProxyOnShutdown()
 	if a.stopPoll != nil {
 		a.stopPoll()
 	}

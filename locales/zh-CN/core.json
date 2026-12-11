@@ -3,6 +3,7 @@
   "sidebarSystem": "系统",
   "sidebarHost": "本机",
   "sidebarPlugins": "插件",
+  "sidebarProxy": "内置代理",
   "sidebarSettings": "偏好设置",
   "quitInProgress": "正在退出…",
   "quitFailed": "已取消退出",

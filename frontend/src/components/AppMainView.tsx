@@ -6,6 +6,7 @@ import {
   INSTALLERS_ID,
   OVERVIEW_ID,
   PLUGINS_ID,
+  PROXY_ID,
   SETTINGS_ID,
   TROUBLESHOOT_ID,
 } from './Sidebar'
@@ -38,6 +39,7 @@ import { api } from '../wails'
 const HostView = lazy(() => import('./HostView').then((m) => ({ default: m.HostView })))
 const TroubleshootPage = lazy(() => import('./TroubleshootPage').then((m) => ({ default: m.TroubleshootPage })))
 const ImagesPage = lazy(() => import('./ImagesPage').then((m) => ({ default: m.ImagesPage })))
+const ProxyPage = lazy(() => import('./proxy/ProxyPage').then((m) => ({ default: m.ProxyPage })))
 const PluginsPage = lazy(() => import('./PluginsPage').then((m) => ({ default: m.PluginsPage })))
 const AppSettingsPage = lazy(() => import('./AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 const AboutPage = lazy(() => import('./AboutPage').then((m) => ({ default: m.AboutPage })))
@@ -194,6 +196,16 @@ export const AppMainView: React.FC<AppMainViewProps> = (props) => {
               pluginUI={pluginUI}
               onOpenPlugins={() => onSelect(PLUGINS_ID)}
               renderNativeSource={renderNativeInstallerSource}
+            />
+          ) : selected === PROXY_ID ? (
+            <ProxyPage
+              locale={locale}
+              vms={vms}
+              displayNames={displayNames}
+              tasks={tasks}
+              onOpenSettings={() => onSelect(SETTINGS_ID)}
+              onToast={onToast}
+              onError={onError}
             />
           ) : selected === PLUGINS_ID ? (
             <PluginsPage

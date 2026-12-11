@@ -9,6 +9,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/ulikunitz/xz v0.5.17
 	github.com/wailsapp/wails/v2 v2.17.1
+	go.yaml.in/yaml/v3 v3.0.4
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
 	gvisor.dev/gvisor v0.0.0-20260519190036-266ba6c868f3

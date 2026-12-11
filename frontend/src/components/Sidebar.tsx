@@ -6,6 +6,7 @@ import {
   CopyPlus,
   Disc,
   FolderOpen,
+  Globe,
   LayoutGrid,
   Maximize2,
   Monitor,
@@ -36,6 +37,7 @@ export const OVERVIEW_ID = '__overview__'
 export const HOST_ID = '__host__'
 export const TROUBLESHOOT_ID = '__troubleshoot__'
 export const INSTALLERS_ID = '__installers__'
+export const PROXY_ID = '__proxy__'
 export const PLUGINS_ID = '__plugins__'
 export const SETTINGS_ID = '__settings__'
 export const ABOUT_ID = '__about__'
@@ -46,6 +48,7 @@ export const PAGE_IDS: readonly string[] = [
   HOST_ID,
   TROUBLESHOOT_ID,
   INSTALLERS_ID,
+  PROXY_ID,
   PLUGINS_ID,
   SETTINGS_ID,
   ABOUT_ID,
@@ -108,6 +111,7 @@ export const Sidebar: React.FC<Props> = ({
     ...vms.map((v) => vmRefKey(v)),
     ...creatingVMs.map((v) => v.name),
     INSTALLERS_ID,
+    PROXY_ID,
     PLUGINS_ID,
     ...pluginViews.map((view) => view.id),
     HOST_ID,
@@ -393,6 +397,7 @@ export const Sidebar: React.FC<Props> = ({
               stateLabel: downloading ? tr('installersDownloading') : '',
               kind: downloading ? 'busy' : null,
             })}
+            {navBtn(PROXY_ID, tr('sidebarProxy'), <Globe size={16} aria-hidden="true" />)}
             {navBtn(PLUGINS_ID, tr('sidebarPlugins'), <HostIcon name="plugin"><Puzzle size={16} aria-hidden="true" /></HostIcon>, {
               stateLabel: safeMode ? tr('pluginSafeModeShort') : '',
               kind: safeMode ? 'warn' : null,

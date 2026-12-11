@@ -100,7 +100,6 @@ func (a *App) initPlugins() {
 			// A plugin that held a key or a pointer button in a guest can no
 			// longer release it, so the host lifts what it left down.
 			a.releaseHeldForPlugin(pluginID)
-			a.onExternalProxyProviderStopped(pluginID)
 		},
 		VMInventories: guest.VMInventories(),
 		Callbacks: builtin.HostCallbacks{
@@ -712,7 +711,6 @@ func (a *App) DisablePlugin(id string) error {
 	}
 	a.revokePluginFiles(id)
 	cancelPluginTasks(id)
-	a.onExternalProxyProviderStopped(id)
 	return nil
 }
 
@@ -728,7 +726,6 @@ func (a *App) RemovePlugin(id string, purgeData bool) error {
 	}
 	a.revokePluginFiles(id)
 	cancelPluginTasks(id)
-	a.onExternalProxyProviderStopped(id)
 	return nil
 }
 
@@ -803,7 +800,7 @@ func (a *App) InvokePluginCommand(pluginID, commandID string, args map[string]an
 	if mgr == nil {
 		return nil, errors.New("plugin manager not initialized")
 	}
-	return a.invokePluginCommandWithSync(mgr, pluginID, commandID, args)
+	return mgr.Registry().InvokeCommand(context.Background(), pluginID, commandID, args)
 }
 
 func (a *App) GetActiveTheme() plugin.ActiveThemePayload {
@@ -1289,7 +1286,7 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 		cmdID, _ := params["command"].(string)
 		cmdArgs, _ := params["args"].(map[string]any)
 		mgr.Broker().Audit(pluginID, "PANEL_CMD", cmdID)
-		return a.invokePluginCommandWithSync(mgr, pluginID, cmdID, cmdArgs)
+		return mgr.Registry().InvokeCommand(context.Background(), pluginID, cmdID, cmdArgs)
 	case "ui.confirm":
 		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
 			return nil, err

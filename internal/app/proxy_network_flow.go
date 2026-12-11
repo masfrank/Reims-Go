@@ -197,26 +197,26 @@ func (a *App) restoreProxyBridgesHook(ctx context.Context) func() {
 	})
 }
 
-func (a *App) setProxyProviderVM(vmName, pluginID string) {
-	key := normalizeVMMapKey(vmName)
-	if key == "" || strings.TrimSpace(pluginID) == "" {
-		return
-	}
-	a.proxyMu.Lock()
-	if a.proxyProviderVMs == nil {
-		a.proxyProviderVMs = make(map[string]string)
-	}
-	a.proxyProviderVMs[key] = pluginID
-	a.proxyMu.Unlock()
-}
-
-func (a *App) clearProxyProviderVM(vmName string) {
+func (a *App) setManagedProxyVM(vmName string) {
 	key := normalizeVMMapKey(vmName)
 	if key == "" {
 		return
 	}
 	a.proxyMu.Lock()
-	delete(a.proxyProviderVMs, key)
+	if a.managedProxyVMs == nil {
+		a.managedProxyVMs = make(map[string]bool)
+	}
+	a.managedProxyVMs[key] = true
+	a.proxyMu.Unlock()
+}
+
+func (a *App) clearManagedProxyVM(vmName string) {
+	key := normalizeVMMapKey(vmName)
+	if key == "" {
+		return
+	}
+	a.proxyMu.Lock()
+	delete(a.managedProxyVMs, key)
 	a.proxyMu.Unlock()
 }
 
@@ -281,29 +281,27 @@ func (a *App) resolveProxyRuntimeConfigWithOptions(vmName string, allowAutoStart
 		}
 	}
 	if hasVMOverride {
-		a.clearProxyProviderVM(vmName)
+		a.clearManagedProxyVM(vmName)
 	} else {
-		ep, assigned, providerID, pErr := a.resolveExternalProxyProviderWithOptions(a.baseCtx(), mgr, vmName, allowAutoStart)
-		if pErr != nil {
-			if providerID != "" {
-				a.setProxyProviderVM(vmName, providerID)
-			}
-			return proxybridge.RuntimeConfig{}, pErr
+		ep, assigned, mErr := a.resolveManagedProxyEndpoint(a.baseCtx(), mgr, vmName, allowAutoStart)
+		if mErr != nil {
+			a.setManagedProxyVM(vmName)
+			return proxybridge.RuntimeConfig{}, mErr
 		}
 		if assigned {
 			cfg.ProxyType = ep.ProxyType
 			cfg.Host = ep.ProxyHost
 			cfg.Port = ep.ProxyPort
-			cfg.Username = ""
-			cfg.Password = ""
+			cfg.Username = ep.Username
+			cfg.Password = ep.Password
 			cfg.RelayType = "none"
 			cfg.RelayHost = ""
 			cfg.RelayPort = 0
 			cfg.RelayUsername = ""
 			cfg.RelayPassword = ""
-			a.setProxyProviderVM(vmName, providerID)
+			a.setManagedProxyVM(vmName)
 		} else {
-			a.clearProxyProviderVM(vmName)
+			a.clearManagedProxyVM(vmName)
 		}
 	}
 
@@ -406,14 +404,14 @@ func (a *App) forceResetProxyBridgeEpochs(scopeKey, reason string) {
 	}
 }
 
-func (a *App) onExternalProxyProviderStopped(pluginID string) {
-	if strings.TrimSpace(pluginID) == "" {
-		return
+func (a *App) onManagedProxyStopped(reason string) {
+	if strings.TrimSpace(reason) == "" {
+		reason = "managed_proxy_stopped"
 	}
 	a.proxyMu.Lock()
 	var stopped []proxyBridgeTarget
 	for key, b := range a.proxyBridges {
-		if b != nil && a.proxyProviderVMs[key] == pluginID {
+		if b != nil && a.managedProxyVMs[key] {
 			stopped = append(stopped, proxyBridgeTarget{name: key, bridge: b})
 		}
 	}
@@ -421,7 +419,7 @@ func (a *App) onExternalProxyProviderStopped(pluginID string) {
 
 	for _, t := range stopped {
 		a.stopProxyEgressMonitor(t.name)
-		t.bridge.SetGateBlocked(true, "external_proxy_stopped")
+		t.bridge.SetGateBlocked(true, reason)
 		key := normalizeVMMapKey(t.name)
 		gateMode := a.resolveEgressPolicy(t.name).Mode
 		a.egressMu.Lock()
@@ -433,10 +431,10 @@ func (a *App) onExternalProxyProviderStopped(pluginID string) {
 			GateMode:           gateMode,
 			Overall:            egressguard.VerdictFail,
 			LeaseOpen:          false,
-			LeaseRevokedReason: "external_proxy_stopped",
+			LeaseRevokedReason: reason,
 		}
 		a.egressMu.Unlock()
-		a.emitVMLog(t.name, networkmsg.Text(a.locale(), "log.egress_revoked", "reason", "external_proxy_stopped"))
+		a.emitVMLog(t.name, networkmsg.Text(a.locale(), "log.egress_revoked", "reason", reason))
 		a.emit("reims:egress-updated", map[string]string{"vm": t.name})
 	}
 }

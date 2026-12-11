@@ -385,3 +385,31 @@ export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.Valida
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;
 
 export function WriteSSHConfig(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function ApplyManagedProxyRoute(arg1:Record<string, any>):Promise<Record<string, any>>;
+
+export function DeleteManagedProxySource(arg1:string):Promise<Record<string, any>>;
+
+export function DiscoverLocalProxyConfigs():Promise<Array<Record<string, any>>>;
+
+export function DownloadManagedProxyCore():Promise<string>;
+
+export function EditManagedProxyNode(arg1:string,arg2:string,arg3:string,arg4:number):Promise<Record<string, any>>;
+
+export function EditManagedProxySource(arg1:string,arg2:string,arg3:string,arg4:number):Promise<Record<string, any>>;
+
+export function GetManagedProxyRuntimeDetails():Promise<Record<string, any>>;
+
+export function GetManagedProxyStatus():Promise<Record<string, any>>;
+
+export function ImportLocalProxyConfig(arg1:string):Promise<Record<string, any>>;
+
+export function ImportManagedProxySource(arg1:Record<string, any>):Promise<Record<string, any>>;
+
+export function ProbeManagedProxyDelay(arg1:Array<string>):Promise<Record<string, any>>;
+
+export function RefreshManagedProxySource(arg1:string,arg2:boolean,arg3:string,arg4:string):Promise<Record<string, any>>;
+
+export function SetVMManagedProxyRoute(arg1:string,arg2:Record<string, any>):Promise<Record<string, any>>;
+
+export function StopManagedProxyCore(arg1:boolean):Promise<Record<string, any>>;

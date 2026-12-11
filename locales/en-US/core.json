@@ -3,6 +3,7 @@
   "sidebarSystem": "System",
   "sidebarHost": "Host",
   "sidebarPlugins": "Plugins",
+  "sidebarProxy": "Built-in Proxy",
   "sidebarSettings": "Preferences",
   "quitInProgress": "Quitting…",
   "quitFailed": "Quit canceled",

@@ -19,6 +19,10 @@ import type {
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, GuestEnvAuditReport, ProxyEgressStatus, QuarantineBatch, QuarantineView, RemoteRuntime, SMBIOSIdentity,
   ScanReport, Task, VMActivityEvent, VMActivityQuery, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
 } from './types'
+import type {
+  ApplyManagedProxyRouteRequest, ImportManagedProxySourceRequest, LocalProxyConfig, ManagedProxyActionResult,
+  ManagedProxyDelayResponse, ManagedProxyRuntimeDetails, ManagedProxyStatus, VMManagedProxyRouteRequest,
+} from './lib/managedProxyTypes'
 
 type AnyFn = (...args: never[]) => unknown
 
@@ -200,6 +204,20 @@ export const api = {
   GetVMQuarantineLedger: boundGo.GetVMQuarantineLedger as (name: string) => Promise<QuarantineView>,
   RunVMQuarantine: boundGo.RunVMQuarantine as (name: string, categories: string[], userConfirmed: boolean) => Promise<QuarantineBatch>,
   RestoreVMQuarantineBatch: boundGo.RestoreVMQuarantineBatch as (name: string, batchID: string, userConfirmed: boolean) => Promise<QuarantineBatch>,
+  GetManagedProxyStatus: boundGo.GetManagedProxyStatus as () => Promise<ManagedProxyStatus>,
+  DownloadManagedProxyCore: boundGo.DownloadManagedProxyCore as () => Promise<string>,
+  DiscoverLocalProxyConfigs: boundGo.DiscoverLocalProxyConfigs as () => Promise<LocalProxyConfig[] | null>,
+  ImportLocalProxyConfig: boundGo.ImportLocalProxyConfig as (handleID: string) => Promise<ManagedProxyActionResult>,
+  ImportManagedProxySource: boundGo.ImportManagedProxySource as (req: ImportManagedProxySourceRequest) => Promise<ManagedProxyActionResult>,
+  RefreshManagedProxySource: boundGo.RefreshManagedProxySource as (id: string, hostDownload: boolean, content: string, confirmRefresh: string) => Promise<ManagedProxyActionResult>,
+  EditManagedProxySource: boundGo.EditManagedProxySource as (id: string, name: string, rawURL: string, intervalHours: number) => Promise<ManagedProxyActionResult>,
+  EditManagedProxyNode: boundGo.EditManagedProxyNode as (sourceID: string, nodeID: string, server: string, serverPort: number) => Promise<ManagedProxyActionResult>,
+  DeleteManagedProxySource: boundGo.DeleteManagedProxySource as (id: string) => Promise<ManagedProxyActionResult>,
+  ApplyManagedProxyRoute: boundGo.ApplyManagedProxyRoute as (req: ApplyManagedProxyRouteRequest) => Promise<ManagedProxyActionResult>,
+  SetVMManagedProxyRoute: boundGo.SetVMManagedProxyRoute as (vmName: string, req: VMManagedProxyRouteRequest) => Promise<ManagedProxyActionResult>,
+  StopManagedProxyCore: boundGo.StopManagedProxyCore as (deactivate: boolean) => Promise<ManagedProxyActionResult>,
+  ProbeManagedProxyDelay: boundGo.ProbeManagedProxyDelay as (nodeIDs: string[]) => Promise<ManagedProxyDelayResponse>,
+  GetManagedProxyRuntimeDetails: boundGo.GetManagedProxyRuntimeDetails as () => Promise<ManagedProxyRuntimeDetails>,
 }
 
 export interface ConfirmPrompt {
@@ -259,6 +277,7 @@ export const events = {
   onProxyEgressUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:egress-updated', cb),
   onGuestEnvUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:guest-env-updated', cb),
   onQuarantineUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:quarantine-updated', cb),
+  onProxyUpdated: (cb: () => void) => eventsOn<boolean>('reims:proxy-updated', () => cb()),
   onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),

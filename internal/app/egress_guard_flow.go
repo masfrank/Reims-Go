@@ -49,7 +49,7 @@ func (a *App) forgetVMEgressState(name string) {
 	a.egressOpMu.Unlock()
 
 	a.proxyMu.Lock()
-	delete(a.proxyProviderVMs, key)
+	delete(a.managedProxyVMs, key)
 	a.proxyMu.Unlock()
 }
 

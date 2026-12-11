@@ -745,3 +745,59 @@ export function ValidateSet(arg1) {
 export function WriteSSHConfig(arg1, arg2, arg3) {
   return window['go']['app']['App']['WriteSSHConfig'](arg1, arg2, arg3);
 }
+
+export function ApplyManagedProxyRoute(arg1) {
+  return window['go']['app']['App']['ApplyManagedProxyRoute'](arg1);
+}
+
+export function DeleteManagedProxySource(arg1) {
+  return window['go']['app']['App']['DeleteManagedProxySource'](arg1);
+}
+
+export function DiscoverLocalProxyConfigs() {
+  return window['go']['app']['App']['DiscoverLocalProxyConfigs']();
+}
+
+export function DownloadManagedProxyCore() {
+  return window['go']['app']['App']['DownloadManagedProxyCore']();
+}
+
+export function EditManagedProxyNode(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['EditManagedProxyNode'](arg1, arg2, arg3, arg4);
+}
+
+export function EditManagedProxySource(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['EditManagedProxySource'](arg1, arg2, arg3, arg4);
+}
+
+export function GetManagedProxyRuntimeDetails() {
+  return window['go']['app']['App']['GetManagedProxyRuntimeDetails']();
+}
+
+export function GetManagedProxyStatus() {
+  return window['go']['app']['App']['GetManagedProxyStatus']();
+}
+
+export function ImportLocalProxyConfig(arg1) {
+  return window['go']['app']['App']['ImportLocalProxyConfig'](arg1);
+}
+
+export function ImportManagedProxySource(arg1) {
+  return window['go']['app']['App']['ImportManagedProxySource'](arg1);
+}
+
+export function ProbeManagedProxyDelay(arg1) {
+  return window['go']['app']['App']['ProbeManagedProxyDelay'](arg1);
+}
+
+export function RefreshManagedProxySource(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['RefreshManagedProxySource'](arg1, arg2, arg3, arg4);
+}
+
+export function SetVMManagedProxyRoute(arg1, arg2) {
+  return window['go']['app']['App']['SetVMManagedProxyRoute'](arg1, arg2);
+}
+
+export function StopManagedProxyCore(arg1) {
+  return window['go']['app']['App']['StopManagedProxyCore'](arg1);
+}

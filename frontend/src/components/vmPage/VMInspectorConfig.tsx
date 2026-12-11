@@ -17,6 +17,7 @@ import { GuestEnvAuditCard } from './GuestEnvAuditCard'
 import { HostDNSRows, type useHostDNS } from './hostDNS'
 import { ProxyEgressCard } from './ProxyEgressCard'
 import { ShieldToolkitCard } from './ShieldToolkitCard'
+import { VMManagedProxyRow } from './VMManagedProxyRow'
 
 interface Props {
   locale: Locale
@@ -592,6 +593,13 @@ export const VMInspectorConfig: React.FC<Props> = ({
 
           {matchedDetail && (netInfo?.mode ?? matchedDetail.network_mode) === 'proxy' && (
             <>
+              <VMManagedProxyRow
+                locale={locale}
+                vmName={matchedDetail.name}
+                disabled={detailStale || suspended}
+                onToast={onToast}
+                onError={onError}
+              />
               <ProxyEgressCard
                 locale={locale}
                 vmName={matchedDetail.name}

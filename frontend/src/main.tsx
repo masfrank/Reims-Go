@@ -10,6 +10,7 @@ import './styles/v2-inspector.css'
 import './styles/v2-pages.css'
 import './styles/v2-wizard.css'
 import './styles/v2-images.css'
+import './components/proxy/proxy.css'
 import { events } from './wails'
 
 // Inline cached theme tokens before first paint to prevent FOUC.
