@@ -4,7 +4,7 @@ import "github.com/Nwflower/reims-go/internal/host"
 
 func ResolveEffectiveTimezone(setting, hostTZ string) string {
 	switch setting {
-	case "off":
+	case "off", "egress":
 		return ""
 	case "", "host":
 		setting = hostTZ
@@ -77,7 +77,8 @@ sync_timezone() {
         fi
         timezone_check_at=$((timezone_now + 30))
     fi
-    if [ "$timezone_helper_ready" = true ] && [ "$desired_timezone" != "$(current_timezone)" ]; then
+    auto_tz=$(/usr/bin/defaults read /Library/Preferences/com.apple.timezone.auto Active 2>/dev/null || true)
+    if [ "$timezone_helper_ready" = true ] && { [ "$desired_timezone" != "$(current_timezone)" ] || [ "$auto_tz" = "1" ] || [ "$auto_tz" = "true" ] || [ "$auto_tz" = "YES" ]; }; then
         if ! /usr/bin/sudo -n -- "$TIMEZONE_HELPER" "$desired_timezone" >/dev/null 2>&1; then
             timezone_error=apply_failed
         fi

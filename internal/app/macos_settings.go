@@ -731,6 +731,9 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 		}
 		return err
 	}
+	if mode != "proxy" {
+		a.clearProxyTimezoneIsolation(d.Name, d.Directory)
+	}
 	if mode != "bridge" && mode != "proxy" {
 		a.mu.Lock()
 		srv := a.guestTools

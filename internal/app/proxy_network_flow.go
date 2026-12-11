@@ -54,6 +54,7 @@ func (a *App) lockProxyVM(name string) func() {
 func (a *App) ensureProxyBridge(name, vmDir, qemuPath, mac, socketPath string, cfg proxybridge.RuntimeConfig) (*proxybridge.Bridge, error) {
 	unlock := a.lockProxyVM(name)
 	defer unlock()
+	a.rememberProxyVMDir(name, vmDir)
 
 	socketPath = normalizeSocketPath(socketPath)
 	a.proxyMu.Lock()
@@ -76,6 +77,8 @@ func (a *App) ensureProxyBridge(name, vmDir, qemuPath, mac, socketPath string, c
 			if err := existing.UpdateConfig(cfg); err != nil {
 				return nil, err
 			}
+			a.startProxyEgressMonitor(name, vmDir)
+			a.enforceProxyTimezoneIsolation(name, vmDir)
 			return existing, nil
 		}
 		_ = existing.Close()
@@ -84,6 +87,10 @@ func (a *App) ensureProxyBridge(name, vmDir, qemuPath, mac, socketPath string, c
 			delete(a.proxyBridges, name)
 		}
 		a.proxyMu.Unlock()
+	}
+
+	if err := a.preStartProxyEgressGate(a.baseCtx(), name, vmDir, cfg); err != nil {
+		return nil, err
 	}
 
 	bridge, err := proxybridge.Open(proxybridge.BridgeConfig{
@@ -107,10 +114,13 @@ func (a *App) ensureProxyBridge(name, vmDir, qemuPath, mac, socketPath string, c
 	}
 	a.proxyBridges[name] = bridge
 	a.proxyMu.Unlock()
+	a.startProxyEgressMonitor(name, vmDir)
+	a.enforceProxyTimezoneIsolation(name, vmDir)
 	return bridge, nil
 }
 
 func (a *App) stopProxyBridge(name string) {
+	a.stopProxyEgressMonitor(name)
 	unlock := a.lockProxyVM(name)
 	defer unlock()
 	a.proxyMu.Lock()
@@ -123,6 +133,7 @@ func (a *App) stopProxyBridge(name string) {
 }
 
 func (a *App) closeProxyBridges() {
+	a.stopAllProxyEgressMonitors()
 	a.proxyMu.Lock()
 	a.proxyBridgesStopped = true
 	bridges := a.proxyBridges
@@ -325,6 +336,7 @@ func (a *App) onProxySettingsChanged(scopeKey string) {
 		}
 		unlock()
 	}
+	a.recheckRunningProxyEgress(targets)
 }
 
 func (a *App) disableSavedHostDNSForProxy(vmName, vmDir string) {
@@ -354,6 +366,7 @@ func (a *App) disableSavedHostDNSForProxy(vmName, vmDir string) {
 			log.Printf("[app] refresh guest tools config after disabling host DNS (%s): %v", vmName, err)
 		}
 	}
+	a.enforceProxyTimezoneIsolation(vmName, vmDir)
 }
 
 func (a *App) activeQemuPath() string {

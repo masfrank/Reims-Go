@@ -205,7 +205,7 @@ WINDOW_REPORTER_PID=""
 window_report_generation=""
 FILE_SYNC_PID=""
 FILE_SYNC_DONE="$TMP_DIR/file-sync.done"
-` + guestTimezoneAgent + guestTimezoneConfig + `
+` + guestTimezoneAgent + guestTimezoneConfig + guestEnvGuardAgent + `
 
 stop_window_reporter() {
     if [ -n "${WINDOW_REPORTER_PID:-}" ]; then
@@ -673,7 +673,7 @@ apply_host_config() {
     sync_drive_mounts "$cfg_json"
     folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
     sync_folder_mounts "${folders_count:-0}"
-    sync_timezone "$cfg_json"
+    sync_timezone "$cfg_json"; if command -v sync_env_align >/dev/null 2>&1; then sync_env_align "$cfg_json"; fi
     if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
         if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
             if command -v caffeinate >/dev/null 2>&1; then
@@ -1595,7 +1595,7 @@ while :; do
         apply_host_config
         ensure_webdav_mount
         ensure_drop_webdav_mount
-        report_status
+        report_status; if command -v maybe_report_env_audit >/dev/null 2>&1; then maybe_report_env_audit; fi
     else
         drop_mount_denied=false
         [ ! -f "$TMP_DIR/drop_mount_denied" ] || drop_mount_denied=true

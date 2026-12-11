@@ -74,9 +74,17 @@ export const GuestTimezoneRow: React.FC<Props> = ({ locale, detail, hostTimezone
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { tzStatus, tzErr, tzBusy, write } = state
 
+  const isProxyMode = detail.network_mode === 'proxy'
+
   const updateTimezone = async (nextSetting: string) => {
     if (isBlocked() || !tzStatus) return
-    const currentSetting = tzStatus.mode === 'off' ? 'off' : tzStatus.mode === 'custom' ? tzStatus.timezone : 'host'
+    const currentSetting = tzStatus.mode === 'egress'
+      ? 'egress'
+      : tzStatus.mode === 'off'
+        ? 'off'
+        : tzStatus.mode === 'custom'
+          ? tzStatus.timezone
+          : 'host'
     if (nextSetting === currentSetting) return
     if (await write(nextSetting)) {
       onToast({ kind: 'ok', title: tr('guestTimezoneSaved') })
@@ -86,7 +94,9 @@ export const GuestTimezoneRow: React.FC<Props> = ({ locale, detail, hostTimezone
   const detectedHostTZ = tzStatus?.host_timezone || hostTimezone || ''
   const tzSelectedValue = tzStatus?.mode === 'custom' ? tzStatus.timezone : tzStatus?.mode
   const tzOptions = [
-    { value: 'host', label: tr('guestTimezoneHost'), detail: detectedHostTZ || undefined },
+    ...(isProxyMode
+      ? [{ value: 'egress', label: tr('guestTimezoneEgress'), detail: tzStatus?.mode === 'egress' ? (tzStatus.effective_timezone || undefined) : undefined }]
+      : [{ value: 'host', label: tr('guestTimezoneHost'), detail: detectedHostTZ || undefined }]),
     ...GUEST_TIMEZONE_PRESETS.map((p) => ({
       value: p.value,
       label: tr(p.labelKey),
@@ -97,14 +107,16 @@ export const GuestTimezoneRow: React.FC<Props> = ({ locale, detail, hostTimezone
       : []),
     { value: 'off', label: tr('guestTimezoneOff') },
   ]
-  let tzDesc: React.ReactNode = tr('guestTimezoneDesc')
+  let tzDesc: React.ReactNode = isProxyMode ? tr('guestTimezoneProxyHostDisabled') : tr('guestTimezoneDesc')
   let tzCommand = ''
   if (tzStatus) {
     const tzEffective = tzStatus.effective_timezone
     if (tzStatus.mode === 'off') {
-      tzDesc = tr('guestTimezoneOffDesc')
+      tzDesc = isProxyMode ? `${tr('guestTimezoneOffDesc')} · ${tr('guestTimezoneProxyHostDisabled')}` : tr('guestTimezoneOffDesc')
     } else if (detail.guest_tools_disabled) {
       tzDesc = <span className="warn-text">{tr('gtStatusOffTip')}</span>
+    } else if (tzStatus.mode === 'egress' && !tzEffective) {
+      tzDesc = <span className="warn-text">{tr('guestTimezoneEgressWaiting')}</span>
     } else if (!tzEffective) {
       tzDesc = <span className="warn-text">{tr('guestTimezoneHostUnknown')}</span>
     } else if (tzStatus.running && tzStatus.guest_connected) {

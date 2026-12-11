@@ -171,6 +171,90 @@ export type SMBIOSIdentity = opencore.SMBIOSIdentity
 export type VMStats = app.VMStats
 export type VMNetworkSettings = Model<app.VMNetworkSettings>
 export type VMNetworkPlan = Model<app.VMNetworkPlan>
+export type ProxyEgressVerdict = 'pass' | 'fail' | 'unknown'
+export interface ProxyExitSnapshot {
+  ip: string
+  country?: string
+  region?: string
+  city?: string
+  timezone?: string
+  asn?: string
+  org?: string
+  source?: string
+  observed_at: number
+}
+export interface ProxyEgressCheck {
+  id: string
+  verdict: ProxyEgressVerdict
+  code?: string
+  detail?: string
+}
+export interface ProxyEgressStatus {
+  vm_name: string
+  gate_mode: 'enforce' | 'audit' | 'off' | string
+  overall: ProxyEgressVerdict
+  lease_open: boolean
+  lease_revoked_reason?: string
+  pinned_ip?: string
+  needs_approval: boolean
+  history_count: number
+  distinct_ips_48h: number
+  countries_48h?: string[] | null
+  snapshot?: ProxyExitSnapshot | null
+  checks: ProxyEgressCheck[]
+  checked_at: number
+}
+export type GuestEnvVerdict = 'pass' | 'warn' | 'fail' | 'unknown'
+export interface GuestEnvRegionProfile {
+  country?: string
+  timezone?: string
+  locale?: string
+  languages?: string[] | null
+  measurement?: string
+}
+interface GuestEnvToolVersion {
+  name: string
+  paths?: string[] | null
+  versions?: string[] | null
+}
+export interface GuestEnvAuditCheck {
+  id: string
+  verdict: GuestEnvVerdict
+  code?: string
+  detail?: string
+}
+export interface GuestEnvTelemetry {
+  reported_at?: number
+  agent_version?: number
+  guest_unix_sec?: number
+  timezone?: string
+  auto_timezone?: boolean
+  locale?: string
+  languages?: string[] | null
+  keyboards?: string[] | null
+  chinese_fonts?: string[] | null
+  env_leaks?: string[] | null
+  tool_versions?: GuestEnvToolVersion[] | null
+  locale_applied?: string
+  locale_error?: string
+  clock_skew_sec?: number
+}
+export interface GuestEnvAuditReport {
+  vm_name: string
+  network_mode: string
+  proxy_isolated: boolean
+  host_timezone_blocked: boolean
+  timezone_mode: string
+  target_profile?: GuestEnvRegionProfile | null
+  telemetry?: GuestEnvTelemetry | null
+  guest_connected: boolean
+  guest_agent_version: number
+  required_agent_version: number
+  overall: GuestEnvVerdict
+  drift_detected: boolean
+  checks: GuestEnvAuditCheck[]
+  checked_at: number
+}
 export type DriveShareSettings = Model<app.DriveShareSettings>
 export type SharedFolderInfo = Model<app.SharedFolderInfo>
 export type SharedFolderSettings = Model<app.SharedFolderSettings>

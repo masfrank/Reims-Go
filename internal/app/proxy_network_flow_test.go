@@ -120,10 +120,11 @@ func TestProxyBridgeLiveHotSwitchAndCloseLifecycle(t *testing.T) {
 	vmKeyStr := driver.NewVMRef(driver.BuiltinReimsMacOSDriverID, vmName).Key()
 
 	if err := mgr.SetSettings(builtin.IDProxyBridge, "", map[string]any{
-		"proxy_type": "socks5",
-		"proxy_host": "127.0.0.1",
-		"proxy_port": 7890,
-		"dns_mode":   "doh",
+		"proxy_type":       "socks5",
+		"proxy_host":       "127.0.0.1",
+		"proxy_port":       7890,
+		"dns_mode":         "doh",
+		"egress_gate_mode": "off",
 	}); err != nil {
 		t.Fatal(err)
 	}

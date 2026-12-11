@@ -18,6 +18,10 @@ export function ApplyVMSettings(arg1) {
   return window['go']['app']['App']['ApplyVMSettings'](arg1);
 }
 
+export function ApproveVMProxyExit(arg1) {
+  return window['go']['app']['App']['ApproveVMProxyExit'](arg1);
+}
+
 export function AttachGuestTools(arg1) {
   return window['go']['app']['App']['AttachGuestTools'](arg1);
 }
@@ -44,6 +48,10 @@ export function CheckAppUpdate(arg1) {
 
 export function CheckDataRoot(arg1) {
   return window['go']['app']['App']['CheckDataRoot'](arg1);
+}
+
+export function CheckVMProxyEgress(arg1) {
+  return window['go']['app']['App']['CheckVMProxyEgress'](arg1);
 }
 
 export function CloneVMCoW(arg1, arg2, arg3) {
@@ -250,6 +258,10 @@ export function GetVMEndpointCommand(arg1, arg2, arg3) {
   return window['go']['app']['App']['GetVMEndpointCommand'](arg1, arg2, arg3);
 }
 
+export function GetVMGuestEnvAudit(arg1) {
+  return window['go']['app']['App']['GetVMGuestEnvAudit'](arg1);
+}
+
 export function GetVMInfo(arg1, arg2) {
   return window['go']['app']['App']['GetVMInfo'](arg1, arg2);
 }
@@ -272,6 +284,10 @@ export function GetVMNote(arg1, arg2) {
 
 export function GetVMPluginSettings(arg1) {
   return window['go']['app']['App']['GetVMPluginSettings'](arg1);
+}
+
+export function GetVMProxyEgressStatus(arg1) {
+  return window['go']['app']['App']['GetVMProxyEgressStatus'](arg1);
 }
 
 export function GetVMSMBIOS(arg1) {
@@ -522,6 +538,10 @@ export function RevealDiagnosticsFile(arg1) {
   return window['go']['app']['App']['RevealDiagnosticsFile'](arg1);
 }
 
+export function RunVMGuestEnvAudit(arg1) {
+  return window['go']['app']['App']['RunVMGuestEnvAudit'](arg1);
+}
+
 export function SaveCustomThemeScheme(arg1) {
   return window['go']['app']['App']['SaveCustomThemeScheme'](arg1);
 }
@@ -660,6 +680,10 @@ export function SuspendVM(arg1, arg2) {
 
 export function SyncApplicationMenu(arg1) {
   return window['go']['app']['App']['SyncApplicationMenu'](arg1);
+}
+
+export function SyncVMGuestEnv(arg1) {
+  return window['go']['app']['App']['SyncVMGuestEnv'](arg1);
 }
 
 export function TestGitHubMirror(arg1) {

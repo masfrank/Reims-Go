@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/networkmsg"
@@ -59,6 +60,13 @@ type Bridge struct {
 	dataSendCh   chan []byte
 	closeCh      chan struct{}
 	wg           sync.WaitGroup
+	gateBlocked  atomic.Bool
+	gateReasonMu sync.RWMutex
+	gateReason   string
+	droppedIPv6  atomic.Uint64
+	droppedUDP   atomic.Uint64
+	droppedICMP  atomic.Uint64
+	droppedGate  atomic.Uint64
 }
 
 // Open validates cfg, prepares the userspace L2/TCP/IP stack, binds SocketPath,
@@ -105,6 +113,7 @@ func Open(cfg BridgeConfig) (*Bridge, error) {
 		dataSendCh:  make(chan []byte, dataQueueDepth),
 		closeCh:     make(chan struct{}),
 	}
+	b.gateBlocked.Store(cfg.StartBlocked)
 	if err := b.initStack(); err != nil {
 		_ = b.Close()
 		return nil, err
@@ -410,6 +419,9 @@ func (b *Bridge) handleInboundFrame(frame []byte) {
 		b.handleIPv4Frame(eth, frame)
 	default:
 		// Hard Kill Switch: drop IPv6 (0x86dd) and non-IPv4 frames immediately.
+		if eth.Type() == header.IPv6ProtocolNumber {
+			b.droppedIPv6.Add(1)
+		}
 		return
 	}
 }
@@ -450,6 +462,9 @@ func (b *Bridge) handleIPv4Frame(eth header.Ethernet, frame []byte) {
 		pkt.DecRef()
 	default:
 		// Hard Kill Switch: drop external ICMP and unknown IPv4 transport protocols.
+		if ip.Protocol() == uint8(header.ICMPv4ProtocolNumber) {
+			b.droppedICMP.Add(1)
+		}
 		return
 	}
 }
@@ -489,6 +504,7 @@ func (b *Bridge) handleUDPFrame(eth header.Ethernet, ip header.IPv4, frame []byt
 		return
 	}
 	// Hard Kill Switch: drop QUIC, WebRTC, STUN, mDNS, and all direct UDP traffic.
+	b.droppedUDP.Add(1)
 }
 
 func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
@@ -498,6 +514,12 @@ func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
 
 	if dstPort == 53 && (dstIP == DNSIP || dstIP == GatewayIP) {
 		b.serveLocalTCPDNS(r)
+		return
+	}
+
+	if b.gateBlocked.Load() {
+		b.droppedGate.Add(1)
+		r.Complete(true)
 		return
 	}
 

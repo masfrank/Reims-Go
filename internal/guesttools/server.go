@@ -321,6 +321,7 @@ type Server struct {
 	onHostText       func(vmKey, vmName, text string)
 	hostDNSConfig    HostDNSConfig
 	hostDNS          hostDNS
+	envGuard         envGuardStore
 }
 
 // NewServer constructs a Guest Tools HTTP bridge with clipboard active by default.
@@ -405,6 +406,7 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux.HandleFunc("/v1/file", s.handleFile)
 	mux.HandleFunc("/dav/", s.handleWebDAV)
 	mux.HandleFunc("/dav-folders/", s.handleFolderWebDAV)
+	s.registerEnvGuardRoutes(mux)
 	s.httpSrv = &http.Server{
 		Handler:           localSecurityMiddleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -1010,24 +1012,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	policy := s.EffectiveClipboardPolicy(vm.key)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"vm":                       vm.name,
-		"window_report_generation": vm.windowReportGen,
-		"prevent_sleep":            vm.preventSleep,
-		"webdav_drop_path":         "/dav-drop/" + vm.name + "/",
-		"host_dns_enabled":         vm.hostDNSEnabled,
-		"timezone":                 effectiveTimezone(vm.guestTimezone),
-		"webdav_path":              "/dav/" + vm.name + "/",
-		"shared_drives":            enabledDriveLetters(vm),
-		"shared_folders_count":     len(vm.resolvedFolders),
-		"clipboard_enabled":        policy.Enabled,
-		"clipboard_direction":      policy.Direction,
-		"clipboard_sync_images":    policy.SyncImages,
-		"clipboard_max_bytes":      policy.MaxImageBytes,
-		"clipboard_sync_files":     policy.Enabled && policy.SyncFiles,
-		"clipboard_max_file_bytes": policy.MaxFileBytes,
-		"clipboard_upload_files":   policy.allowsGuestToHostFiles() && s.clipboardFileUploadsAvailable(),
-	})
+	_ = json.NewEncoder(w).Encode(s.buildConfigPayload(vm, policy))
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

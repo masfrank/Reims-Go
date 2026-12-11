@@ -22,6 +22,8 @@ export function ApplyVMSMBIOS(arg1:string,arg2:opencore.SMBIOSIdentity):Promise<
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
+export function ApproveVMProxyExit(arg1:string):Promise<Record<string, any>>;
+
 export function AttachGuestTools(arg1:string):Promise<void>;
 
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
@@ -35,6 +37,8 @@ export function CancelTask(arg1:string):Promise<void>;
 export function CheckAppUpdate(arg1:boolean):Promise<version.UpdateInfo>;
 
 export function CheckDataRoot(arg1:string):Promise<app.DataRootCheck>;
+
+export function CheckVMProxyEgress(arg1:string):Promise<Record<string, any>>;
 
 export function CloneVMCoW(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -138,6 +142,8 @@ export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSetti
 
 export function GetVMEndpointCommand(arg1:string,arg2:string,arg3:string):Promise<string>;
 
+export function GetVMGuestEnvAudit(arg1:string):Promise<Record<string, any>>;
+
 export function GetVMInfo(arg1:string,arg2:string):Promise<driver.VMInfo>;
 
 export function GetVMMacOS(arg1:string):Promise<string>;
@@ -149,6 +155,8 @@ export function GetVMNetworkSettings(arg1:string):Promise<app.VMNetworkSettings>
 export function GetVMNote(arg1:string,arg2:string):Promise<string>;
 
 export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<string, any>>>;
+
+export function GetVMProxyEgressStatus(arg1:string):Promise<Record<string, any>>;
 
 export function GetVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
@@ -274,6 +282,8 @@ export function ResumeVM(arg1:string,arg2:string):Promise<void>;
 
 export function RevealDiagnosticsFile(arg1:string):Promise<void>;
 
+export function RunVMGuestEnvAudit(arg1:string):Promise<Record<string, any>>;
+
 export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
 
 export function ScanInstalledPlugin(arg1:string):Promise<plugin.ScanReport>;
@@ -343,6 +353,8 @@ export function SuggestLanguagePack():Promise<market.MarketCatalogItem>;
 export function SuspendVM(arg1:string,arg2:string):Promise<void>;
 
 export function SyncApplicationMenu(arg1:string):Promise<void>;
+
+export function SyncVMGuestEnv(arg1:string):Promise<Record<string, any>>;
 
 export function TestGitHubMirror(arg1:netproxy.GitHubMirrorConfig):Promise<netproxy.GitHubMirrorTestResult>;
 

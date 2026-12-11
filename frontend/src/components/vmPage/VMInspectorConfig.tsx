@@ -13,7 +13,9 @@ import { api } from '../../wails'
 import { NetworkErrorNotice } from '../NetworkErrorNotice'
 import { NpcapDependency } from '../NpcapDependency'
 import { useTargetDisplay } from '../vmSettings/targetDisplay'
+import { GuestEnvAuditCard } from './GuestEnvAuditCard'
 import { HostDNSRows, type useHostDNS } from './hostDNS'
+import { ProxyEgressCard } from './ProxyEgressCard'
 
 interface Props {
   locale: Locale
@@ -585,6 +587,26 @@ export const VMInspectorConfig: React.FC<Props> = ({
               onCopy={onCopy}
               onTypeText={onTypeText}
             />
+          )}
+
+          {matchedDetail && (netInfo?.mode ?? matchedDetail.network_mode) === 'proxy' && (
+            <>
+              <ProxyEgressCard
+                locale={locale}
+                vmName={matchedDetail.name}
+                disabled={detailStale || suspended}
+                onToast={onToast}
+                onError={onError}
+              />
+              <GuestEnvAuditCard
+                locale={locale}
+                vmName={matchedDetail.name}
+                disabled={detailStale || suspended}
+                onCopy={onCopy}
+                onToast={onToast}
+                onError={onError}
+              />
+            </>
           )}
 
           {(netDirty || canRepairNet) && (

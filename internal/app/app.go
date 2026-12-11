@@ -13,6 +13,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/control"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/egressguard"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/host/sessionoverlay"
@@ -105,6 +106,11 @@ type App struct {
 	proxyBridges         map[string]*proxybridge.Bridge
 	proxyBridgesStopped  bool
 	proxyVMOpLocks       map[string]*sync.Mutex
+	egressMu             sync.Mutex
+	egressMonitors       map[string]context.CancelFunc
+	egressReports        map[string]*egressguard.StatusReport
+	egressVMDirs         map[string]string
+	egressProbeEndpoints []string
 	vmNetworkLocks       sync.Map
 	vmNetworkLocksMu     sync.Mutex
 	ctx                  context.Context
@@ -343,6 +349,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 func (a *App) shutdown(ctx context.Context) {
 	a.closePacketBridges()
 	a.closeProxyBridges()
+	a.stopAllProxyEgressMonitors()
 	if a.stopPoll != nil {
 		a.stopPoll()
 	}

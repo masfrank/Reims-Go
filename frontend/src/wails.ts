@@ -16,7 +16,7 @@ import {
 } from '../wailsjs/runtime/runtime'
 import type {
   ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, CreatePlan, CreatePlanRequest, DataRootChoice, DiagnosticsExportResult, DriverSummary,
-  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, RemoteRuntime,
+  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, GuestEnvAuditReport, ProxyEgressStatus, RemoteRuntime,
   ScanReport, Task, VMActivityEvent, VMActivityQuery, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
 } from './types'
 
@@ -189,6 +189,12 @@ export const api = {
   GetAutoInstallDiagnosticSummary: boundGo.GetAutoInstallDiagnosticSummary as (pluginID: string, driverID: string, vmName: string) => Promise<Record<string, unknown>>,
   DownloadAutoInstallOCR: boundGo.DownloadAutoInstallOCR as (pluginID: string, customMirror: string) => Promise<Record<string, unknown>>,
   PrepareVMProvision: boundGo.PrepareVMProvision as (name: string, req: ProvisionRequest) => Promise<void>,
+  GetVMProxyEgressStatus: boundGo.GetVMProxyEgressStatus as (name: string) => Promise<ProxyEgressStatus>,
+  CheckVMProxyEgress: boundGo.CheckVMProxyEgress as (name: string) => Promise<ProxyEgressStatus>,
+  ApproveVMProxyExit: boundGo.ApproveVMProxyExit as (name: string) => Promise<ProxyEgressStatus>,
+  GetVMGuestEnvAudit: boundGo.GetVMGuestEnvAudit as (name: string) => Promise<GuestEnvAuditReport>,
+  RunVMGuestEnvAudit: boundGo.RunVMGuestEnvAudit as (name: string) => Promise<GuestEnvAuditReport>,
+  SyncVMGuestEnv: boundGo.SyncVMGuestEnv as (name: string) => Promise<GuestEnvAuditReport>,
 }
 
 export interface ConfirmPrompt {
@@ -245,6 +251,8 @@ export const events = {
   onApplicationMenuCommand: (cb: (token: number) => void) => eventsOn('reims:application-menu-command', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
   onVMActivity: (cb: (payload: { vm_key: string }) => void) => eventsOn('reims:vm-activity', cb),
+  onProxyEgressUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:egress-updated', cb),
+  onGuestEnvUpdated: (cb: (payload: { vm: string }) => void) => eventsOn('reims:guest-env-updated', cb),
   onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),

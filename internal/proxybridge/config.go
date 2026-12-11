@@ -58,12 +58,13 @@ type RuntimeConfig struct {
 
 // BridgeConfig configures a per-VM pure-Go L2 proxy gateway instance.
 type BridgeConfig struct {
-	SocketPath string
-	GuestMAC   string
-	VMDir      string
-	QEMUPath   string
-	Runtime    RuntimeConfig
-	OnLog      func(string)
+	SocketPath   string
+	GuestMAC     string
+	VMDir        string
+	QEMUPath     string
+	StartBlocked bool
+	Runtime      RuntimeConfig
+	OnLog        func(string)
 }
 
 // NormalizeRuntimeConfig applies canonical defaults and casing without mutating secrets.

@@ -8,6 +8,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/networkmsg"
 )
 
 type VMTimezoneStatus struct {
@@ -43,7 +44,7 @@ func (a *App) SetVMTimezone(driverID, name, setting string) (VMTimezoneStatus, e
 		return VMTimezoneStatus{}, err
 	}
 	switch setting {
-	case "", "host", "off":
+	case "", "host", "off", "egress":
 	default:
 		if !host.ValidateIANATimezone(setting) {
 			return VMTimezoneStatus{}, fmt.Errorf("invalid IANA timezone: %q", setting)
@@ -53,6 +54,9 @@ func (a *App) SetVMTimezone(driverID, name, setting string) (VMTimezoneStatus, e
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return VMTimezoneStatus{}, err
+	}
+	if a.isProxyModeVM(vm.Name, vm.Directory) && (setting == "" || setting == "host") {
+		return VMTimezoneStatus{}, networkmsg.Localize(networkmsg.Error("timezone_host_proxy_conflict", nil), a.locale())
 	}
 	if vm.Directory == "" {
 		return VMTimezoneStatus{}, fmt.Errorf("VM %s has no directory", vm.Name)
@@ -81,6 +85,7 @@ func (a *App) SetVMTimezone(driverID, name, setting string) (VMTimezoneStatus, e
 	}
 	if srv != nil {
 		srv.SetTimezone(vm.Ref().Key(), cfg.Token, setting)
+		a.applyGuestToolsEnvPolicy(srv, vm.Directory, cfg)
 	}
 	a.emitStateChanged()
 	return a.timezoneStatus(vm, setting), nil
@@ -88,19 +93,33 @@ func (a *App) SetVMTimezone(driverID, name, setting string) (VMTimezoneStatus, e
 
 func (a *App) timezoneStatus(vm driver.VMInfo, setting string) VMTimezoneStatus {
 	hostTZ := host.DetectHostTimezone()
+	proxyMode := a.isProxyModeVM(vm.Name, vm.Directory)
+	effectiveTZ := guesttools.ResolveEffectiveTimezone(setting, hostTZ)
+	mode := "custom"
+	switch setting {
+	case "", "host":
+		if proxyMode {
+			mode = "egress"
+			_, exitTZ := a.observedExitForVM(vm.Name, vm.Directory)
+			effectiveTZ = exitTZ
+		} else {
+			mode = "host"
+		}
+	case "egress":
+		mode = "egress"
+		_, exitTZ := a.observedExitForVM(vm.Name, vm.Directory)
+		effectiveTZ = exitTZ
+	case "off":
+		mode = "off"
+	}
 	status := VMTimezoneStatus{
+		Mode:                 mode,
 		HostTimezone:         hostTZ,
-		EffectiveTimezone:    guesttools.ResolveEffectiveTimezone(setting, hostTZ),
+		EffectiveTimezone:    effectiveTZ,
 		RequiredAgentVersion: guesttools.TimezoneAgentVersion,
 		Running:              vm.State == "running",
 	}
-	switch setting {
-	case "", "host":
-		status.Mode = "host"
-	case "off":
-		status.Mode = "off"
-	default:
-		status.Mode = "custom"
+	if mode == "custom" {
 		status.Timezone = setting
 	}
 	a.mu.Lock()

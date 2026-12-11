@@ -62,6 +62,7 @@ func (a *App) registerGuestToolsConfig(srv *guesttools.Server, vmDir string, cfg
 	}
 	validated, _ := a.validatedShareConfig(cfg)
 	srv.RegisterVM(validated)
+	a.applyGuestToolsEnvPolicy(srv, vmDir, validated)
 	return nil
 }
 
@@ -76,7 +77,11 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 	}
 	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, name, a.vmSharedDir(name), port)
 	if err == nil && len(networkMode) > 0 {
-		if (networkMode[0] == "bridge" && a.npcapPluginEnabled()) || (networkMode[0] == "proxy" && a.proxyPluginEnabled()) {
+		if networkMode[0] == "proxy" && (cfg.GuestTimezone == "" || cfg.GuestTimezone == "host") {
+			cfg.GuestTimezone = "egress"
+			err = guesttools.SaveVMConfig(vmDir, cfg)
+		}
+		if err == nil && ((networkMode[0] == "bridge" && a.npcapPluginEnabled()) || (networkMode[0] == "proxy" && a.proxyPluginEnabled())) {
 			previousOut, previousIn := cfg.ManagementOutPort, cfg.ManagementInPort
 			previousOutSock, previousInSock := cfg.ManagementOutSock, cfg.ManagementInSock
 			if !reims.HasSuspendState(vmDir) {
@@ -192,6 +197,7 @@ func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created
 		})
 		a.guestTools = srv
 		srv.SetHostDNSConfig(a.hostDNSConfigLocked())
+		srv.SetEnvAuditHandler(a.handleGuestEnvAuditReported)
 		created = true
 	}
 	a.syncClipboardStagingLocked()
