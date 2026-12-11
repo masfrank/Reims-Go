@@ -255,6 +255,18 @@ func (a *App) resetDataRootCaches() {
 	cancelPluginTasks("")
 }
 
+// copyUserPreferences carries every non-folder-scoped user setting into a fresh
+// data-root config so switching folders never silently resets user preferences.
+func copyUserPreferences(dst *config.Config, src config.Config) {
+	dataRoot := dst.DataRoot
+	activeRuntime := dst.ActiveRuntime
+	qemuASLR := dst.QEMUASLR
+	*dst = src
+	dst.DataRoot = dataRoot
+	dst.ActiveRuntime = activeRuntime
+	dst.QEMUASLR = qemuASLR
+}
+
 func (a *App) SetDataRoot(dir string) error {
 	return a.setDataRoot(dir, host.SyncQEMUASLR)
 }
@@ -372,16 +384,7 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		a.mu.Lock()
 		cur := *a.cfg
 		a.mu.Unlock()
-		nextCfg.Locale = cur.Locale
-		nextCfg.AutoPinPCores = cur.AutoPinPCores
-		nextCfg.RuntimeChannel = cur.RuntimeChannel
-		nextCfg.AppUpdateChannel = cur.AppUpdateChannel
-		nextCfg.MinimizeToTray = cur.MinimizeToTray
-		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
-		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = cur.HostDNSMode, cur.HostDNSDoHURL
-		nextCfg.GitHubMirrorEnabled, nextCfg.GitHubMirrorURL = cur.GitHubMirrorEnabled, cur.GitHubMirrorURL
-		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled
-		nextCfg.FullscreenHotkey = cur.FullscreenHotkey
+		copyUserPreferences(nextCfg, cur)
 	} else {
 		// Preserve independent preference saves in the destination during UAC.
 		nextCfg, err = config.LoadExisting(cfgPath)

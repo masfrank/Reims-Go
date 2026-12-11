@@ -15,6 +15,8 @@ import { collectDurableDocs, createWorkStore, isInside } from './work-store.mjs'
 
 const CONCRETE_DEBUG_REF = /\.debug\/(?:work\/\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*|tmp\/[a-z0-9-]+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
 const BOLD_COLON_BULLET = /^\s*(?:[-*+]|\d+\.)\s+\*\*[^*\r\n]+\*\*\s*[:：]/
+const LOCAL_ABS_PATH = /(?:^|[\s(`"'（【])(?:[A-Za-z]:\\|\/Users\/|\/home\/)/
+const BANNED_GLOSSARY_TERMS = ['内核包', '驱动包', '内嵌工具', '正式分支', '主干版']
 const EXTERNAL_TARGET = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i
 
 function stripFencedBlocks(markdown) {
@@ -107,6 +109,16 @@ function checkDocHygiene(storage, problems) {
       for (let i = 0; i < lines.length; i += 1) {
         if (BOLD_COLON_BULLET.test(lines[i])) {
           problems.push(`${file}:${i + 1}: uses "- **Title**: description" list style — write a plain declarative sentence instead`)
+        }
+        if (LOCAL_ABS_PATH.test(lines[i])) {
+          problems.push(`${file}:${i + 1}: cites a local machine absolute path — durable documents must remain machine-independent`)
+        }
+        if (file !== 'GLOSSARY.md' && file !== 'CHANGELOG.md') {
+          for (const term of BANNED_GLOSSARY_TERMS) {
+            if (lines[i].includes(term)) {
+              problems.push(`${file}:${i + 1}: uses banned glossary synonym "${term}"`)
+            }
+          }
         }
       }
     }

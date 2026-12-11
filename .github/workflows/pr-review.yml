@@ -49,8 +49,7 @@ jobs:
             /scripts/ci/pr-review.mjs
             /scripts/ci/pr-review-language.mjs
             /.opencodereview/rule.json
-            /docs/pr-review-guidelines.md
-            /docs/design-guidelines.md
+            /AGENTS.md
             /go.mod
 
       - name: Cache OpenCodeReview binary

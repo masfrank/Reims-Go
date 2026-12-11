@@ -185,7 +185,7 @@ macOS 许可协议只允许在 Apple 硬件上虚拟化，请勿用于学习与�
 
 ## 插件
 
-在应用的「插件」页可以安装主题、语言包、虚拟机模板等插件，也可以在[官网](https://reims.dev/plugins)浏览；插件导致启动异常时，用 `reims-go --safe-mode` 启动即可跳过。开发插件见 [`docs/plugin-architecture.md`](./docs/plugin-architecture.md)。
+在应用的「插件」页可以安装主题、语言包、虚拟机模板等插件，也可以在[官网](https://reims.dev/plugins)浏览；插件导致启动异常时，用 `reims-go --safe-mode` 启动即可跳过。开发插件见 [`pkg/pluginproto`](./pkg/pluginproto)。
 
 ## 社区
 

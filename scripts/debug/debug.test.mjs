@@ -141,9 +141,11 @@ test('checkDebugHygiene: rejects stray .debug entries and concrete debug citatio
     assert.ok(docRes.problems.some((p) => p.includes('durable documents never reference concrete .debug/ instances')))
 
     // Broken local relative link and "- **Title**: description" slogan bullet must fail.
-    fs.writeFileSync(path.join(sandbox, 'README.md'), '# Title\n\n- **Slogan**: prose after colon.\n\nSee [missing](./docs/nope.md) and [bad anchor](#missing).\n')
+    fs.writeFileSync(path.join(sandbox, 'README.md'), '# Title\n\n- **Slogan**: prose after colon.\n\nLocal path C:\\Users\\dev\\repo and banned term 内核包.\n\nSee [missing](./docs/nope.md) and [bad anchor](#missing).\n')
     const rotRes = checkDebugHygiene(sandbox)
     assert.ok(rotRes.problems.some((p) => p.includes('plain declarative sentence')))
+    assert.ok(rotRes.problems.some((p) => p.includes('local machine absolute path')))
+    assert.ok(rotRes.problems.some((p) => p.includes('banned glossary synonym "内核包"')))
     assert.ok(rotRes.problems.some((p) => p.includes('broken relative link "./docs/nope.md"')))
     assert.ok(rotRes.problems.some((p) => p.includes('broken heading anchor "#missing"')))
   })
@@ -170,4 +172,12 @@ test('tmp.mjs run CLI: cleans up on success and preserves evidence on failure', 
   assert.equal(fs.existsSync(keptDir), true)
   execFileSync(process.execPath, [tmpCli, 'close', keptDir])
   assert.equal(fs.existsSync(keptDir), false)
+})
+
+test('docs-hygiene workflow paths cover all root durable docs checked by check.mjs', () => {
+  const wf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'docs-hygiene.yml'), 'utf8')
+  for (const required of ["'AGENTS.md'", "'CHANGELOG.md'", "'NOTICE.md'", "'README.md'", "'docs/**'"]) {
+    const matches = wf.split(required).length - 1
+    assert.ok(matches >= 2, `docs-hygiene.yml must list ${required} under both push and pull_request`)
+  }
 })

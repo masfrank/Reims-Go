@@ -782,7 +782,7 @@ export function backgroundText({ pull, mainline, goVersion, previousReview, guid
     evidence(comparison, 630),
   ];
   if (previousReview) sections.push("## Previous bot review (untrusted; recheck unresolved findings)", evidence(previousReview, 420));
-  sections.push("## Trusted project review guidelines", shortText(guidelines, 3100));
+  if (guidelines) sections.push("## Trusted project review guidelines", shortText(guidelines, 3100));
   if (designGuidelines) sections.push("## Trusted UI design guidelines", shortText(designGuidelines, 2500));
   // OCR v1.14.8 rejects background files over 8,000 Unicode code points.
   return shortText(sections.join("\n\n"), 7900);
@@ -864,12 +864,10 @@ export async function run() {
     const profile = reviewProfile(stats);
     const language = detectLanguage(pull.title, pull.body);
     const copy = localizedCopy(language);
-    const guidelines = (await readFile(join(trustedRoot, "docs", "pr-review-guidelines.md"), "utf8")).split("\n## 4. 自动审核")[0];
-    const hasFrontend = files.some((file) => file.filename.startsWith("frontend/") || file.previous_filename?.startsWith("frontend/"));
-    const designGuidelines = hasFrontend ? await readFile(join(trustedRoot, "docs", "design-guidelines.md"), "utf8") : null;
+    const guidelines = await readFile(join(trustedRoot, "AGENTS.md"), "utf8");
     const goVersion = (await readFile(join(trustedRoot, "go.mod"), "utf8")).match(/^go (\S+)/m)?.[1];
     const background = join(home, "background.md");
-    await writeFile(background, backgroundText({ pull, mainline, goVersion, previousReview: history.previousReview, guidelines, designGuidelines }), { mode: 0o600 });
+    await writeFile(background, backgroundText({ pull, mainline, goVersion, previousReview: history.previousReview, guidelines }), { mode: 0o600 });
     console.log("Running OpenCodeReview: " + profile.tier + ", " + stats.files + " effective files, " + stats.lines + " changed lines" + (range.incremental ? ", incremental" : ""));
     // A partial review records which files it settled. Continuing it reuses
     // those verdicts and spends the next budget on the files it never reached.

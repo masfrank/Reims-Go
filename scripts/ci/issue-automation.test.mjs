@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { AREAS, diagnosisIssue, fingerprint, previousDiagnoses, selectFindings } from "./code-diagnosis.mjs";
 import { askModel, issueLanguage, parseTriage, skipReason, triageIssue } from "./issue-triage.mjs";
@@ -66,7 +66,7 @@ test("only complete bug reports are pointed to the upstream engine", async () =>
 test("feature requests that fit a plugin are pointed to the plugin documentation", async () => {
   const target = issue({ title: "[Feature]: new theme", body: "Please add a theme" });
   const result = await triageIssue(10, { ...fakeGitHub(target), publish: false, ask: async () => ({ kind: "feature", target: "plugin" }) });
-  assert.match(result.body, /plugin-architecture\.md/);
+  assert.match(result.body, /reims\.dev\/plugins/);
 });
 
 test("nothing is published for complete issues, repeats, or dry runs", async () => {
@@ -139,8 +139,19 @@ test("diagnosis issues link to the code and cannot mention users", () => {
   assert.doesNotMatch(created.title + created.body, /@user/);
 });
 
-test("every diagnosis area exists", () => {
-  for (const path of AREAS.flatMap((area) => area.split(","))) assert.ok(existsSync(new URL("../../" + path, import.meta.url)), path);
+test("every diagnosis area exists and covers internal packages", () => {
+  const listed = AREAS.flatMap((area) => area.split(","));
+  assert.equal(new Set(listed).size, listed.length, "duplicate diagnosis area");
+  for (const p of listed) assert.ok(existsSync(new URL("../../" + p, import.meta.url)), p);
+  const exempt = new Set([
+    "appwindow", "archtest", "atomicfile", "config", "dataroot",
+    "filelock", "i18n", "testutil", "thumb", "tray", "version",
+  ]);
+  const covered = new Set(listed);
+  for (const entry of readdirSync(new URL("../../internal", import.meta.url), { withFileTypes: true })) {
+    if (!entry.isDirectory() || exempt.has(entry.name)) continue;
+    assert.ok(covered.has("internal/" + entry.name), `internal/${entry.name} is missing from code-diagnosis AREAS`);
+  }
 });
 
 test("diagnosis history covers every page of bot issues", async () => {

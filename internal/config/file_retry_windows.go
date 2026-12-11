@@ -11,7 +11,7 @@ import (
 // can briefly deny a new read. A persistent permission error must surface.
 func retryFileConflict(op func() error) error {
 	err := op()
-	for delay := 5 * time.Millisecond; delay <= 80*time.Millisecond; delay *= 2 {
+	for delay := 5 * time.Millisecond; delay <= 320*time.Millisecond; delay *= 2 {
 		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) &&
 			!errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 			break

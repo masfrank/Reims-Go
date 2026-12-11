@@ -19,6 +19,6 @@
 ## 合并前核对
 
 - [ ] 改动归属清晰，跨仓实现已按职责拆分并附上游源码或提交依据
-- [ ] 涉及默认值、配置迁移或插件行为时，已附上[已有用户升级兼容性](https://github.com/Nwflower/Reims-Go/blob/main/docs/pr-review-guidelines.md#已有用户升级兼容性)验证记录
+- [ ] 涉及默认值、配置迁移或插件行为时，已验证已有用户升级兼容性（不静默覆盖既有配置、DNS/DoH/代理或插件启停状态）
 - [ ] `node scripts/debug/check.mjs`、`node scripts/changelog.mjs check` 与 `node scripts/test.mjs ci` 通过
 - [ ] 面向用户或集成方的变化已写入 `.github/changes/<slug>.json`（纯内部重构无需添加）

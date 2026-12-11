@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -268,5 +269,46 @@ func TestGitHubMirrorUpgradeCompatibilityAndRoundTrip(t *testing.T) {
 	}
 	if tol.GitHubMirrorEnabled || tol.GitHubMirrorURL != "" || tol.AutoPinPCores {
 		t.Fatalf("tolerant load = %+v", tol)
+	}
+}
+
+func TestConcurrentSaveAndLoadExistingStress(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "reims-go.json")
+	initCfg := Default()
+	initCfg.DataRoot = dir
+	if err := Save(cfgPath, initCfg); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errCh := make(chan error, 128)
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 8; i++ {
+				c := Default()
+				c.DataRoot = dir
+				c.AutoPinPCores = (id+i)%2 == 0
+				if err := Save(cfgPath, c); err != nil {
+					errCh <- err
+					return
+				}
+				loaded, err := LoadExisting(cfgPath)
+				if err != nil {
+					errCh <- err
+					return
+				}
+				if loaded.DataRoot != dir {
+					errCh <- errors.New("loaded config had mismatched DataRoot")
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent Save/LoadExisting failed: %v", err)
 	}
 }

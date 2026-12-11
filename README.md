@@ -189,7 +189,7 @@ Quit from the tray, then delete the exe and the data folder you chose.
 
 ## Plugins
 
-Install themes, language packs, VM templates and more from the app's **Plugins** page, or browse them on the [website](https://reims.dev/en/plugins); if a plugin breaks startup, launch with `reims-go --safe-mode` to skip it. To write plugins, see [`docs/plugin-architecture.md`](./docs/plugin-architecture.md).
+Install themes, language packs, VM templates and more from the app's **Plugins** page, or browse them on the [website](https://reims.dev/en/plugins); if a plugin breaks startup, launch with `reims-go --safe-mode` to skip it. To write plugins, see [`pkg/pluginproto`](./pkg/pluginproto).
 
 ## Community
 

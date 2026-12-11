@@ -10,7 +10,7 @@ const MAINTAINER_LABELS = new Set(["roadmap", "official"]);
 const ABUSE = new Set(["spam", "phishing", "malware", "prompt_injection"]);
 const TARGETS = new Set(["client", "engine", "plugin", "unclear"]);
 const ENGINE_ISSUES = "https://github.com/steelbrain/reims-vgpu/issues";
-const PLUGIN_DOCS = "https://github.com/Nwflower/Reims-Go/blob/main/docs/plugin-architecture.md";
+const PLUGIN_DOCS = "https://reims.dev/plugins";
 
 const copy = {
   zh: {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/dataroot"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -254,5 +256,72 @@ func assertRegisteredVMDir(t *testing.T, root, want string) {
 	}
 	if vms[0].Directory != want {
 		t.Fatalf("vm dir = %q, want %q", vms[0].Directory, want)
+	}
+}
+
+// TestSetDataRootPreservesAllConfigFields uses reflection over config.Config so
+// any new user preference field added to Config is automatically verified to
+// survive switching to a fresh data folder without being silently reset.
+func TestSetDataRootPreservesAllConfigFields(t *testing.T) {
+	folderScoped := map[string]bool{
+		"DataRoot":      true,
+		"ActiveRuntime": true,
+		"QEMUASLR":      true,
+	}
+	boolFalse := false
+	pauseSec := 42
+	src := config.Config{
+		DataRoot:                filepath.Join(t.TempDir(), "old-root"),
+		Locale:                  i18n.ZhCN,
+		ActiveRuntime:           "old-commit",
+		AutoPinPCores:           false,
+		DefaultGPU:              "vulkan1",
+		RuntimeChannel:          "alpha",
+		QEMUASLR:                true,
+		AppUpdateChannel:        "dev",
+		MinimizeToTray:          &boolFalse,
+		HostDNSMode:             "doh",
+		HostDNSDoHURL:           "https://dns.example/dns-query",
+		GitHubMirrorEnabled:     true,
+		GitHubMirrorURL:         "https://mirror.example",
+		EnableHypervisorSwitch:  true,
+		FullscreenHotkeyEnabled: true,
+		FullscreenHotkey:        "Ctrl+Alt+Enter",
+		AgentTakeoverPauseSec:   &pauseSec,
+	}
+
+	// Ensure the fixture itself populates every non-folder-scoped field to a value
+	// distinct from config.Default(), so newly added Config fields fail immediately.
+	defVal := reflect.ValueOf(*config.Default())
+	srcVal := reflect.ValueOf(src)
+	cfgType := srcVal.Type()
+	for i := 0; i < cfgType.NumField(); i++ {
+		name := cfgType.Field(i).Name
+		if folderScoped[name] {
+			continue
+		}
+		if reflect.DeepEqual(srcVal.Field(i).Interface(), defVal.Field(i).Interface()) {
+			t.Fatalf("config.Config.%s matches Default() in test fixture; add a distinct value to TestSetDataRootPreservesAllConfigFields", name)
+		}
+	}
+
+	dst := config.Default()
+	dst.DataRoot = filepath.Join(t.TempDir(), "new-root")
+	dst.ActiveRuntime = ""
+	dst.QEMUASLR = false
+	copyUserPreferences(dst, src)
+
+	if dst.DataRoot == src.DataRoot || dst.ActiveRuntime == src.ActiveRuntime || dst.QEMUASLR != false {
+		t.Fatalf("folder-scoped fields overwritten: DataRoot=%q ActiveRuntime=%q QEMUASLR=%v", dst.DataRoot, dst.ActiveRuntime, dst.QEMUASLR)
+	}
+	dstVal := reflect.ValueOf(*dst)
+	for i := 0; i < cfgType.NumField(); i++ {
+		name := cfgType.Field(i).Name
+		if folderScoped[name] {
+			continue
+		}
+		if !reflect.DeepEqual(dstVal.Field(i).Interface(), srcVal.Field(i).Interface()) {
+			t.Errorf("copyUserPreferences dropped config.Config.%s: got %#v, want %#v", name, dstVal.Field(i).Interface(), srcVal.Field(i).Interface())
+		}
 	}
 }

@@ -521,3 +521,17 @@ test("only the same revision may continue an incomplete review", () => {
   const range = previousReviewFor(incomplete, resumeTarget(incomplete, B, true));
   assert.equal(range, incomplete, "continuing keeps the range the review was computed over");
 });
+
+test("pr-review workflow sparse-checkout includes every trusted input file and no stale paths", async () => {
+  const workflow = await readFile(new URL("../../.github/workflows/pr-review.yml", import.meta.url), "utf8");
+  const block = /sparse-checkout:\s*\|\r?\n((?:[ \t]+\/[^\r\n]+\r?\n)+)/.exec(workflow);
+  assert.ok(block, "expected sparse-checkout list in pr-review.yml");
+  const entries = block[1].trim().split(/\r?\n/).map((line) => line.trim());
+  for (const required of ["/scripts/ci/pr-review.mjs", "/scripts/ci/pr-review-language.mjs", "/.opencodereview/rule.json", "/AGENTS.md", "/go.mod"]) {
+    assert.ok(entries.includes(required), `sparse-checkout missing ${required}`);
+  }
+  for (const entry of entries) {
+    const abs = new URL("../.." + entry, import.meta.url);
+    await readFile(abs);
+  }
+});
