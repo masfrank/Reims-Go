@@ -113,7 +113,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 	} else if record.Pending {
 		return networkmsg.Error("packet_pending", nil)
 	}
-	if cur.NetworkMode == "bridge" {
+	if cur.NetworkMode == "bridge" || cur.NetworkMode == "proxy" {
 		if opts.Network != nil {
 			return networkmsg.Error("mode_managed", nil)
 		}
@@ -121,6 +121,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 			nextExtra := *opts.ExtraArgs
 			if reims.NetworkMode(false, nextExtra) == "custom" ||
 				!sameSocketPath(reims.PacketBridgeSocket(nextExtra), reims.PacketBridgeSocket(cur.ExtraArgs)) ||
+				!sameSocketPath(reims.ProxyBridgeSocket(nextExtra), reims.ProxyBridgeSocket(cur.ExtraArgs)) ||
 				reims.PacketBridgePort(nextExtra) != reims.PacketBridgePort(cur.ExtraArgs) {
 				return networkmsg.Error("parameters_managed", nil)
 			}
@@ -340,24 +341,37 @@ func (a *App) GetVMNetworkSettings(name string) (result VMNetworkSettings, err e
 	if result.UplinkGUID == "" && d.NetworkMode != "bridge" && len(connected) == 1 {
 		result.UplinkGUID = connected[0].GUID
 	}
-	if d.NetworkMode == "bridge" {
+	if d.NetworkMode == "bridge" || d.NetworkMode == "proxy" {
+		sock := reims.PacketBridgeSocket(d.ExtraArgs)
+		if d.NetworkMode == "proxy" {
+			sock = reims.ProxyBridgeSocket(d.ExtraArgs)
+		}
 		transportOK := true
 		if result.Running || reims.HasSuspendState(d.Directory) {
-			sock := reims.PacketBridgeSocket(d.ExtraArgs)
 			transportOK = sock != "" && (record.SocketPath == "" || sameSocketPath(sock, record.SocketPath))
 			if err := requireExistingUnixNetwork(d); err != nil {
 				transportOK = false
 				result.Notes = append(result.Notes, networkmsg.Summary(err, a.locale()))
 			}
 		}
-		result.Ready = result.Ready && transportOK && selected.GUID != "" && selected.Status == "Up"
-		if !a.npcapPluginEnabled() {
-			result.Ready = false
-			result.Notes = append(result.Notes, networkmsg.Text(a.locale(), "err.plugin_disabled"))
-		}
-		if err := packetbridge.Available(); err != nil {
-			result.Ready = false
-			result.Notes = append(result.Notes, networkmsg.Summary(err, a.locale()))
+		if d.NetworkMode == "bridge" {
+			result.Ready = result.Ready && transportOK && selected.GUID != "" && selected.Status == "Up"
+			if !a.npcapPluginEnabled() {
+				result.Ready = false
+				result.Notes = append(result.Notes, networkmsg.Text(a.locale(), "err.plugin_disabled"))
+			}
+			if err := packetbridge.Available(); err != nil {
+				result.Ready = false
+				result.Notes = append(result.Notes, networkmsg.Summary(err, a.locale()))
+			}
+		} else {
+			result.Ready = result.Ready && transportOK && a.proxyPluginEnabled()
+			if !a.proxyPluginEnabled() {
+				result.Notes = append(result.Notes, networkmsg.Text(a.locale(), "err.proxy_plugin_disabled"))
+			} else if _, perr := a.resolveProxyRuntimeConfig(name); perr != nil {
+				result.Ready = false
+				result.Notes = append(result.Notes, networkmsg.Summary(perr, a.locale()))
+			}
 		}
 	}
 	return result, nil
@@ -372,11 +386,14 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	if err := a.requireWritableDataRoot(); err != nil {
 		return VMNetworkSettings{}, err
 	}
-	if mode != "off" && mode != "nat" && mode != "bridge" {
+	if mode != "off" && mode != "nat" && mode != "bridge" && mode != "proxy" {
 		return VMNetworkSettings{}, networkmsg.Error("mode_invalid", nil)
 	}
 	if mode == "bridge" && !a.npcapPluginEnabled() {
 		return VMNetworkSettings{}, networkmsg.Error("plugin_disabled", nil)
+	}
+	if mode == "proxy" && !a.proxyPluginEnabled() {
+		return VMNetworkSettings{}, networkmsg.Error("proxy_plugin_disabled", nil)
 	}
 	unlock := a.lockVMNetwork(name)
 	defer unlock()
@@ -411,15 +428,17 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	if err != nil {
 		return VMNetworkSettings{}, err
 	}
-	if running && (d.State != "running" || transition != "" || mode != "bridge" || d.NetworkMode != "bridge" || record.Pending || record.Corrupt) {
+	sameLiveMode := (mode == "bridge" && d.NetworkMode == "bridge") || (mode == "proxy" && d.NetworkMode == "proxy")
+	if running && (d.State != "running" || transition != "" || !sameLiveMode || record.Pending || record.Corrupt) {
 		return VMNetworkSettings{}, networkmsg.Error("stop_first", nil)
 	}
 	if record.Corrupt {
 		a.stopPacketBridge(d.Name)
+		a.stopProxyBridge(d.Name)
 		if err := reims.RemoveNetworkRecord(d.Directory); err != nil {
 			return VMNetworkSettings{}, err
 		}
-		cleaned := reims.StripGuestToolsNetworkArgs(reims.StripPacketBridgeArgs(d.ExtraArgs))
+		cleaned := reims.StripGuestToolsNetworkArgs(reims.StripProxyBridgeArgs(reims.StripPacketBridgeArgs(d.ExtraArgs)))
 		if cleaned != d.ExtraArgs {
 			if err := c.Set(ctx, reims.SetOpts{Name: d.Name, ExtraArgs: &cleaned}, io.Discard, io.Discard); err != nil {
 				return VMNetworkSettings{}, networkmsg.Error("config_save", err)
@@ -459,7 +478,12 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 		}
 	}
 	if running {
-		if err := a.switchPacketUplink(ctx, c, d, selected, record); err != nil {
+		if mode == "proxy" {
+			if err := a.prepareProxyNetwork(ctx, c, d, record, true); err != nil {
+				return VMNetworkSettings{}, err
+			}
+			a.emitVMLog(d.Name, networkmsg.Text(a.locale(), "log.proxy_reloaded"))
+		} else if err := a.switchPacketUplink(ctx, c, d, selected, record); err != nil {
 			return VMNetworkSettings{}, err
 		}
 	} else if err := a.applyPacketNetwork(ctx, c, d, mode, selected, record); err != nil {
@@ -492,16 +516,15 @@ func (a *App) recoverPacketNetwork(ctx context.Context, c networkControlClient, 
 			return err
 		}
 		a.stopPacketBridge(d.Name)
-		if prevMode == "bridge" {
-			restored := reims.NetworkRecord{
-				Version:    1,
-				Mode:       "bridge",
-				SocketPath: reims.PacketBridgeSocket(record.PreviousExtra),
-				PacketPort: reims.PacketBridgePort(record.PreviousExtra),
-				UplinkGUID: record.PreviousUplinkGUID,
+		a.stopProxyBridge(d.Name)
+		if prevMode == "bridge" || prevMode == "proxy" {
+			sock, sockFile, port, uplink := reims.PacketBridgeSocket(record.PreviousExtra), "bridge.sock", reims.PacketBridgePort(record.PreviousExtra), record.PreviousUplinkGUID
+			if prevMode == "proxy" {
+				sock, sockFile, port, uplink = reims.ProxyBridgeSocket(record.PreviousExtra), "proxy.sock", 0, ""
 			}
+			restored := reims.NetworkRecord{Version: 1, Mode: prevMode, SocketPath: sock, PacketPort: port, UplinkGUID: uplink}
 			if restored.SocketPath == "" && restored.PacketPort == 0 {
-				restored.SocketPath = reims.VMUnixSocketPath(d.Directory, a.tempDir(), d.Name, "bridge.sock")
+				restored.SocketPath = reims.VMUnixSocketPath(d.Directory, a.tempDir(), d.Name, sockFile)
 			}
 			return reims.SaveNetworkRecord(d.Directory, restored)
 		}
@@ -634,6 +657,15 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 		}
 		record.UplinkGUID = selected.GUID
 		record.SocketPath = reims.VMUnixSocketPath(d.Directory, a.tempDir(), d.Name, "bridge.sock")
+	} else if mode == "proxy" {
+		if _, err := a.resolveProxyRuntimeConfig(d.Name); err != nil {
+			return err
+		}
+		if _, err := resolveVMNetworkMAC(ctx, c, d); err != nil {
+			return err
+		}
+		record.UplinkGUID = ""
+		record.SocketPath = reims.VMUnixSocketPath(d.Directory, a.tempDir(), d.Name, "proxy.sock")
 	}
 	if err := reims.SaveNetworkRecord(d.Directory, record); err != nil {
 		return err
@@ -653,12 +685,13 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 	}
 	network := mode == "nat"
 	verifyMode := mode
-	if mode == "bridge" {
+	if mode == "bridge" || mode == "proxy" {
 		verifyMode = "off"
 	}
 	restored, err := runNetworkTransaction(networkTransaction{
 		prepareHost: func() error {
 			a.stopPacketBridge(d.Name)
+			a.stopProxyBridge(d.Name)
 			return nil
 		},
 		commitConfig: func() error {
@@ -675,6 +708,10 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 				return err
 			}
 			clearManagedNetworkLedger(d.Directory)
+			if mode == "proxy" {
+				a.disableSavedHostDNSForProxy(d.Name, d.Directory)
+				return reims.SaveNetworkRecord(d.Directory, reims.NetworkRecord{Version: 1, Mode: "proxy", SocketPath: record.SocketPath})
+			}
 			if mode == "bridge" {
 				return reims.SaveNetworkRecord(d.Directory, reims.NetworkRecord{
 					Version:    1,
@@ -694,7 +731,7 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 		}
 		return err
 	}
-	if mode != "bridge" {
+	if mode != "bridge" && mode != "proxy" {
 		a.mu.Lock()
 		srv := a.guestTools
 		a.mu.Unlock()

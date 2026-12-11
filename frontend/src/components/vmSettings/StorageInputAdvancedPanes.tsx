@@ -43,6 +43,7 @@ interface StoragePaneProps {
   set: (patch: Partial<SetOpts>) => void
   setBusy: (b: boolean) => void
   setErr: (e: string) => void
+  plugins: ReturnType<typeof useVMPluginSettings>
   onCopy?: (text: string) => void
   onSaved: () => void
 }
@@ -69,6 +70,7 @@ export const StorageSettingsPane: React.FC<StoragePaneProps> = ({
   set,
   setBusy,
   setErr,
+  plugins,
   onCopy,
   onSaved,
 }) => {
@@ -148,6 +150,7 @@ export const StorageSettingsPane: React.FC<StoragePaneProps> = ({
         running={running}
         disabled={busy}
         stagedDirty={changedCount > 0}
+        refreshKey={plugins.proxySaveSeq}
         onBusy={setBusy}
         onSaved={onSaved}
       />
@@ -157,7 +160,7 @@ export const StorageSettingsPane: React.FC<StoragePaneProps> = ({
           title={tr('sshForward')}
           desc={sshOn ? <code className="inline-code">{sshCommand(form.ssh_port ?? 0)}</code> : tr('sshOffDesc')}
           disabled={!form.network}
-          reason={tr(detail.network_mode === 'bridge' ? 'sshNeedsNAT' : 'sshNeedsNetwork')}
+          reason={tr(detail.network_mode === 'proxy' ? 'sshNeedsProxy' : detail.network_mode === 'bridge' ? 'sshNeedsNAT' : 'sshNeedsNetwork')}
           control={
             <div className="hstack">
               {sshOn && (
@@ -172,6 +175,7 @@ export const StorageSettingsPane: React.FC<StoragePaneProps> = ({
           }
         />
       </SetGroup>
+      <VMPluginGroup locale={locale} group="network" state={plugins} />
     </>
   )
 }

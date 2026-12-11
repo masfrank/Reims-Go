@@ -87,7 +87,34 @@ func TestNetworkModesAndUnixTokens(t *testing.T) {
 	if got := EffectiveNetworkMode(false, "-netdev user,id=net0 -device virtio-net-pci,netdev=net0", rec); got != "custom" {
 		t.Fatalf("EffectiveNetworkMode(custom) = %q, want custom", got)
 	}
-	// Corrupt record does not falsely claim bridge.
+	// Proxy Unix mode tokens and summary helpers.
+	proxySock := `E:\Data\vm\proxy.sock`
+	ptokens, err := ProxyBridgeUnixTokens(mac, proxySock)
+	if err != nil {
+		t.Fatalf("ProxyBridgeUnixTokens: %v", err)
+	}
+	pextra := strings.Join(ptokens, " ")
+	if got := NetworkMode(false, pextra); got != "proxy" {
+		t.Fatalf("NetworkMode(proxy) = %q, want proxy", got)
+	}
+	if got := ProxyBridgeSocket(pextra); got != "E:/Data/vm/proxy.sock" {
+		t.Fatalf("ProxyBridgeSocket = %q, want E:/Data/vm/proxy.sock", got)
+	}
+	if err := VerifyNetworkCommand("qemu-system-x86_64 "+pextra, "proxy"); err != nil {
+		t.Fatalf("VerifyNetworkCommand(proxy): %v", err)
+	}
+	if got := StripProxyBridgeArgs("-cpu host " + pextra + " -usb"); got != "-cpu host -usb" {
+		t.Fatalf("StripProxyBridgeArgs = %q, want '-cpu host -usb'", got)
+	}
+	prec := NetworkRecord{Version: 1, Mode: "proxy"}
+	if got := EffectiveNetworkMode(false, "-cpu host", prec); got != "proxy" {
+		t.Fatalf("EffectiveNetworkMode(proxy intent) = %q, want proxy", got)
+	}
+	if got := NetworkModeSummary("proxy", ""); got != "Proxy" {
+		t.Fatalf("NetworkModeSummary(proxy) = %q, want Proxy", got)
+	}
+
+	// Corrupt record does not falsely claim bridge or proxy.
 	if got := EffectiveNetworkMode(false, "", NetworkRecord{Corrupt: true, Pending: true}); got != "off" {
 		t.Fatalf("EffectiveNetworkMode(corrupt) = %q, want off", got)
 	}

@@ -10,14 +10,15 @@ import { Button } from '../ui/controls'
 import { Segmented, SetGroup, SetRow, SetValue } from '../ui/settings'
 import { api } from '../wails'
 
-type Mode = 'off' | 'nat' | 'bridge'
+type Mode = 'off' | 'nat' | 'bridge' | 'proxy'
 
-export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty, onBusy, onSaved }: {
+export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty, refreshKey = 0, onBusy, onSaved }: {
   name: string
   locale: Locale
   running: boolean
   disabled: boolean
   stagedDirty: boolean
+  refreshKey?: number
   onBusy: (busy: boolean) => void
   onSaved: () => void
 }) {
@@ -28,7 +29,7 @@ export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ParsedAppError | null>(null)
   const [dependencyRefresh, setDependencyRefresh] = useState(0)
-  const { plan, planning, planError } = useNetworkPlan(name, mode, uplink, !!state, `${dependencyRefresh}:${locale}`)
+  const { plan, planning, planError } = useNetworkPlan(name, mode, uplink, !!state && (mode === 'bridge' || mode === 'proxy'), `${dependencyRefresh}:${refreshKey}:${locale}`)
 
   useEffect(() => {
     let active = true
@@ -46,12 +47,12 @@ export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty
 
 
   const apply = async () => {
-    if (!state || busy || disabled || stagedDirty || planning || planError || (active && !canSwitchUplink)) return
+    if (!state || busy || disabled || stagedDirty || planning || planError || (active && !canLiveUpdate)) return
     setBusy(true)
     onBusy(true)
     setError(null)
     try {
-      const next = await api.ApplyVMNetwork(name, mode, uplink)
+      const next = await api.ApplyVMNetwork(name, mode, mode === 'bridge' ? uplink : '')
       setState(next)
       setDependencyRefresh((value) => value + 1)
       if (next.mode !== 'custom') setMode(next.mode as Mode)
@@ -78,20 +79,24 @@ export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty
   const locked = disabled || busy || !state
   const active = running || !!state?.running
   const canSwitchUplink = state?.mode === 'bridge' && mode === 'bridge' && !state.recovery_pending
+  const canReloadProxy = state?.mode === 'proxy' && mode === 'proxy' && !state.recovery_pending
+  const canLiveUpdate = canSwitchUplink || canReloadProxy
   const changed = state && (mode !== state.mode || (mode === 'bridge' && uplink !== state.uplink_guid))
-  const canRepair = state && (state.mode === 'bridge' || state.recovery_pending)
+  const canRepair = state && (state.mode === 'bridge' || state.mode === 'proxy' || state.recovery_pending)
   const adapters = state?.adapters ?? []
   const status = !state ? tr('bridgeLoading')
     : state.mode === 'bridge'
       ? state.ready ? tr('bridgeReady') : tr('bridgeNeedsRepair')
-      : state.mode === 'nat' ? tr('networkNAT') : state.mode === 'off' ? tr('off') : tr('bridgeCustom')
+      : state.mode === 'proxy'
+        ? state.ready ? tr('networkProxy') : tr('bridgeNeedsRepair')
+        : state.mode === 'nat' ? tr('networkNAT') : state.mode === 'off' ? tr('off') : tr('bridgeCustom')
 
   return (
     <SetGroup title={tr('catNetwork')} note={tr('bridgeApplyHint')}>
       <SetValue title={tr('bridgeCurrent')} value={status} />
       <SetRow
         title={tr('networkTitle')}
-        desc={tr('bridgeModeDesc')}
+        desc={mode === 'proxy' ? tr('networkProxyHint') : tr('bridgeModeDesc')}
         disabled={locked || active || stagedDirty || state?.mode === 'custom'}
         reason={running || state?.running ? tr('bridgeStopFirst') : stagedDirty ? tr('bridgeSaveOther') : undefined}
         block={
@@ -99,9 +104,15 @@ export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty
             { value: 'off', label: tr('off') },
             { value: 'nat', label: tr('networkNAT') },
             { value: 'bridge', label: tr('networkBridge') },
+            { value: 'proxy', label: tr('networkProxy') },
           ]} />
         }
       />
+      {mode === 'proxy' && (
+        <div className="srow-desc">
+          {tr(canReloadProxy && active ? 'networkProxyRunningHint' : 'networkProxyConfigureHint')}
+        </div>
+      )}
       {mode === 'bridge' && (
         <SetRow
           title={tr('bridgeUplink')}
@@ -137,8 +148,8 @@ export function VMNetworkSettings({ name, locale, running, disabled, stagedDirty
         title={tr('bridgeApplyTitle')}
         desc={tr('bridgeIndependentHint')}
         control={
-          <Button busy={busy} disabled={locked || stagedDirty || planning || !!planError || (active && !canSwitchUplink) || (!changed && !canRepair) || (mode === 'bridge' && !uplink) || state?.mode === 'custom'} onClick={apply}>
-            {changed ? tr('bridgeApply') : tr('bridgeRepair')}
+          <Button busy={busy} disabled={locked || stagedDirty || planning || !!planError || (active && !canLiveUpdate) || (!changed && !canRepair) || (mode === 'bridge' && !uplink) || state?.mode === 'custom'} onClick={apply}>
+            {changed ? tr('bridgeApply') : tr(canReloadProxy ? 'networkProxyRepair' : 'bridgeRepair')}
           </Button>
         }
       />

@@ -370,5 +370,7 @@
   "vmActivityDisplayGpuFallback": "Using virtual or software GPU ({device})",
   "vmActivityDisplayGpuReset": "Graphics channel reset; display may briefly refresh",
   "vmActivityDisplayRingFull": "Graphics command ring full; frames may drop",
-  "vmActivityDisplayWarningDetail": "{detail}"
+  "vmActivityDisplayWarningDetail": "{detail}",
+  "networkProxyCreateHint": "Global Secure Proxy settings are validated before creation; VM traffic tunnels exclusively through the configured proxy with fail-closed isolation",
+  "networkProxyHostDNSDisabled": "DNS is isolated by the Secure Proxy stack and cannot be combined with Host DNS"
 }

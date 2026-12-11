@@ -367,3 +367,91 @@ func TestNpcapBridgeRestorationBelongsToPluginScope(t *testing.T) {
 		t.Fatal("插件停用没有先取消并等待恢复任务")
 	}
 }
+
+func TestProxyBridgeLifecycleAndSlotOrdering(t *testing.T) {
+	reg := plugin.NewRegistry(nil)
+	var restored, stopped int
+	cb := HostCallbacks{
+		RestoreProxyBridges: func(ctx context.Context) func() {
+			restored++
+			return func() {}
+		},
+		StopProxyBridges: func() {
+			stopped++
+		},
+	}
+	if err := RegisterAll(reg, cb, nil); err != nil {
+		t.Fatalf("RegisterAll: %v", err)
+	}
+	reg.Reconcile(context.Background())
+
+	if !reg.IsActive(IDProxyBridge) {
+		t.Fatal("expected builtin.network.proxy active by default")
+	}
+	if restored != 1 {
+		t.Fatalf("RestoreProxyBridges calls = %d, want 1", restored)
+	}
+
+	vmDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.toml"), []byte("[network]\nenabled = false\nmac = \"02:00:00:00:00:02\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, ".reims-go-network.json"), []byte(`{"version":1,"mode":"proxy"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	intents, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+		VMName:    "mac-proxy",
+		VMDir:     vmDir,
+		DriverID:  IDDriverReimsMacOS,
+		ExtraArgs: "-cpu host",
+	})
+	if err != nil {
+		t.Fatalf("DispatchBeforeStart: %v", err)
+	}
+	ledger := &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
+	withMgmt := plugin.ReconcileStartIntentsForDriver("-cpu host", ledger, reg.ActivePluginIDs(), "", append(intents, plugin.StartIntent{
+		PluginID: IDGuestTools,
+		Args: []plugin.ArgFragment{{
+			PluginID: IDGuestTools,
+			Key:      "guest-tools-network",
+			Tokens:   []string{"-device", "virtio-net-pci,id=reimstools-nic,netdev=reimstools-net"},
+			Builtin:  true,
+			Priority: 79,
+		}},
+	}))
+	if !strings.Contains(withMgmt.ExtraArgs, "reimsproxy0") || !strings.Contains(withMgmt.ExtraArgs, "addr=0x3") {
+		t.Fatalf("expected reimsproxy0 addr=0x3 in ExtraArgs: %q", withMgmt.ExtraArgs)
+	}
+	proxyPos := strings.Index(withMgmt.ExtraArgs, "reimsproxy0")
+	mgmtPos := strings.Index(withMgmt.ExtraArgs, "reimstools-nic")
+	if proxyPos < 0 || mgmtPos < 0 || proxyPos > mgmtPos {
+		t.Fatalf("primary proxy NIC (%d) must precede reimstools-nic (%d) in %q", proxyPos, mgmtPos, withMgmt.ExtraArgs)
+	}
+	if len(ledger.Owners[IDProxyBridge]) != 1 {
+		t.Fatalf("expected ledger owner for %s, got %+v", IDProxyBridge, ledger.Owners)
+	}
+
+	if err := reg.SetDesired(context.Background(), IDProxyBridge, false); err != nil {
+		t.Fatal(err)
+	}
+	if stopped != 1 {
+		t.Fatalf("StopProxyBridges calls = %d, want 1", stopped)
+	}
+	intentsAfter, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+		VMName:    "mac-proxy",
+		VMDir:     vmDir,
+		DriverID:  IDDriverReimsMacOS,
+		ExtraArgs: withMgmt.ExtraArgs,
+	})
+	if err != nil {
+		t.Fatalf("DispatchBeforeStart after disable: %v", err)
+	}
+	resAfter := plugin.ReconcileStartIntentsForDriver(withMgmt.ExtraArgs, ledger, reg.ActivePluginIDs(), "", intentsAfter)
+	if strings.Contains(resAfter.ExtraArgs, "reimsproxy0") {
+		t.Fatalf("disabled proxy-bridge left residue in ExtraArgs: %q", resAfter.ExtraArgs)
+	}
+	if _, ok := ledger.Owners[IDProxyBridge]; ok {
+		t.Fatalf("disabled proxy-bridge left residue in ledger: %+v", ledger.Owners)
+	}
+}

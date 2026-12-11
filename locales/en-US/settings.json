@@ -552,5 +552,11 @@
   "agentTakeoverPauseSeconds": "{seconds} seconds",
   "settingsWindowHotkeySection": "Window and shortcuts",
   "settingsTroubleshootSub": "Diagnostics export, compatibility toggles, and force quit",
-  "settingsTabAbout": "About"
+  "settingsTabAbout": "About",
+  "networkProxy": "Proxy",
+  "networkProxyHint": "Tunnels all IPv4 TCP traffic and DNS through SOCKS5/HTTP via a pure-Go userspace stack while blocking IPv6, QUIC/UDP, ICMP, and private LAN leaks",
+  "networkProxyRunningHint": "Proxy settings hot-apply while running, or reload the proxy channel here. Edit upstream settings under Secure Proxy Gateway below",
+  "networkProxyRepair": "Reload proxy channel",
+  "networkProxyConfigureHint": "Configure proxy protocol, host, port, DNS mode, or per-VM overrides in global plugin settings or Secure Proxy Gateway below",
+  "sshNeedsProxy": "Port forwarding is for NAT; proxy mode isolates traffic through the proxy gateway, while host-to-guest services use the Guest Tools channel"
 }

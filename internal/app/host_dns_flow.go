@@ -7,6 +7,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/guesttools"
+	"github.com/Nwflower/reims-go/internal/networkmsg"
 )
 
 func (a *App) hostDNSConfigLocked() guesttools.HostDNSConfig {
@@ -77,7 +78,8 @@ func (a *App) GetGuestToolsHostDNS(name string) (GuestToolsHostDNSStatus, error)
 	return status, nil
 }
 
-func (a *App) SetGuestToolsHostDNS(name string, enabled bool) error {
+func (a *App) SetGuestToolsHostDNS(name string, enabled bool) (err error) {
+	defer a.localizeNetworkError(&err)
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -88,6 +90,9 @@ func (a *App) SetGuestToolsHostDNS(name string, enabled bool) error {
 	}
 	if d.Directory == "" {
 		return fmt.Errorf("VM %s has no directory", name)
+	}
+	if enabled && d.NetworkMode == "proxy" {
+		return networkmsg.Error("host_dns_proxy_conflict", nil)
 	}
 	srv, port, err := a.ensureGuestToolsBridge()
 	if err != nil {

@@ -76,7 +76,7 @@ func (a *App) loadAndRegisterGuestTools(srv *guesttools.Server, port int, vmDir,
 	}
 	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, name, a.vmSharedDir(name), port)
 	if err == nil && len(networkMode) > 0 {
-		if networkMode[0] == "bridge" && a.npcapPluginEnabled() {
+		if (networkMode[0] == "bridge" && a.npcapPluginEnabled()) || (networkMode[0] == "proxy" && a.proxyPluginEnabled()) {
 			previousOut, previousIn := cfg.ManagementOutPort, cfg.ManagementInPort
 			previousOutSock, previousInSock := cfg.ManagementOutSock, cfg.ManagementInSock
 			if !reims.HasSuspendState(vmDir) {
@@ -298,7 +298,8 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 	}
 	cfg.VMName = name
 	hasMgmt := (cfg.ManagementOutSock != "" && cfg.ManagementInSock != "") || (cfg.ManagementOutPort > 0 && cfg.ManagementInPort > 0)
-	if len(networkMode) > 0 && networkMode[0] == "bridge" && hasMgmt && a.npcapPluginEnabled() {
+	if len(networkMode) > 0 && hasMgmt &&
+		((networkMode[0] == "bridge" && a.npcapPluginEnabled()) || (networkMode[0] == "proxy" && a.proxyPluginEnabled())) {
 		cfg.VMDir = vmDir
 		cfg.QEMUPath = a.activeQemuPath()
 		if _, err := srv.EnsureManagementNetwork(cfg); err != nil {

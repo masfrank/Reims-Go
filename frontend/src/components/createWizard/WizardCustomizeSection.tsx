@@ -57,7 +57,7 @@ interface Props {
   windowPresets: FullscreenDisplayPreset[]
   activePresets: FullscreenDisplayPreset[]
   autoPreset: FullscreenDisplayPreset
-  networkMode: 'off' | 'nat' | 'bridge'
+  networkMode: 'off' | 'nat' | 'bridge' | 'proxy'
   networkAdapters: VMNetworkSettings['adapters'] | null
   networkError: ParsedAppError | null
   networkPlan: VMNetworkPlan | null
@@ -71,7 +71,7 @@ interface Props {
   onChangeGraphics: (graphics: CreateOpts['graphics']) => void
   onSelectResolution: (value: string) => void
   onToggleBorderless: (borderless: boolean) => void
-  onNetworkMode: (mode: 'off' | 'nat' | 'bridge') => void
+  onNetworkMode: (mode: 'off' | 'nat' | 'bridge' | 'proxy') => void
   onDependencyBusy: (busy: boolean) => void
   onDependencyInstalled: () => void
   onPickDir: () => void
@@ -368,7 +368,7 @@ export const WizardCustomizeSection: React.FC<Props> = ({
       <SetGroup title={tr('wizOptions')}>
         <SetRow
           title={tr('networkTitle')}
-          desc={opts.source_mode === 'offline' && networkMode === 'off' ? tr('networkOfflineHint') : tr('bridgeModeDesc')}
+          desc={networkMode === 'proxy' ? tr('networkProxyHint') : opts.source_mode === 'offline' && networkMode === 'off' ? tr('networkOfflineHint') : tr('bridgeModeDesc')}
           control={
             <Segmented
               label={tr('networkTitle')}
@@ -378,6 +378,7 @@ export const WizardCustomizeSection: React.FC<Props> = ({
                 { value: 'off', label: tr('off') },
                 { value: 'nat', label: tr('networkNAT') },
                 { value: 'bridge', label: tr('networkBridge') },
+                { value: 'proxy', label: tr('networkProxy') },
               ]}
             />
           }
@@ -424,11 +425,18 @@ export const WizardCustomizeSection: React.FC<Props> = ({
             <NetworkErrorNotice error={networkPlanError} locale={locale} />
           </>
         )}
+        {networkMode === 'proxy' && (
+          <>
+            <div className="srow-desc">{tr('networkProxyCreateHint')}</div>
+            {networkPlanning && <div className="srow-desc" role="status">{tr('bridgePlanPending')}</div>}
+            <NetworkErrorNotice error={networkPlanError} locale={locale} />
+          </>
+        )}
         <SetRow
           title={tr('sshForward')}
           desc={(opts.ssh_port ?? 0) > 0 ? <code className="inline-code">{sshCommand(opts.ssh_port ?? 0)}</code> : tr('sshOffDesc')}
           disabled={networkMode !== 'nat'}
-          reason={tr(networkMode === 'bridge' ? 'sshNeedsNAT' : 'sshNeedsNetwork')}
+          reason={tr(networkMode === 'proxy' ? 'sshNeedsProxy' : networkMode === 'bridge' ? 'sshNeedsNAT' : 'sshNeedsNetwork')}
           control={
             <div className="hstack">
               {(opts.ssh_port ?? 0) > 0 && (
@@ -477,7 +485,7 @@ export const WizardCustomizeSection: React.FC<Props> = ({
         <summary><ChevronRight size={14} />{tr('commandToggle')}</summary>
         <div className="review-cmd-body">
           <span className="hint">{tr('commandToggleHint')}</span>
-          {opts.network_mode === 'bridge' && <span className="hint">{tr('bridgeCreateCommandHint')}</span>}
+          {(opts.network_mode === 'bridge' || opts.network_mode === 'proxy') && <span className="hint">{tr('bridgeCreateCommandHint')}</span>}
           <div className="review-cmd-box">
             <div className="code">{command || '…'}</div>
             <IconButton

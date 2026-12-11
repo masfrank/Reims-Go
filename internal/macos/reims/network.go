@@ -11,8 +11,11 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
-// PacketBridgeID 是管理器主联网通道，区别于 Guest Tools 的专用管理通道。
-const PacketBridgeID = "reimsbridge0"
+// PacketBridgeID 与 ProxyBridgeID 均为管理器主联网通道，区别于 Guest Tools 的专用管理通道。
+const (
+	PacketBridgeID = "reimsbridge0"
+	ProxyBridgeID  = "reimsproxy0"
+)
 
 func networkError(key string, cause error) *i18n.CodedError {
 	return i18n.NewCodedError(i18n.EnUS, "E_NETWORK_"+strings.ToUpper(key), "network.err."+key, nil, cause)
@@ -125,7 +128,9 @@ type mainNetwork struct {
 	backends, devices int
 }
 
-func isMainNetworkID(id string) bool { return id == "net0" || id == PacketBridgeID }
+func isMainNetworkID(id string) bool {
+	return id == "net0" || id == PacketBridgeID || id == ProxyBridgeID
+}
 
 func findMainNetwork(args []string) (mainNetwork, error) {
 	var n mainNetwork
@@ -173,7 +178,11 @@ func isPacketBridgeBackend(backend string) bool {
 	return packetBackendSocket(backend) != "" || packetBackendPort(backend) > 0
 }
 
-// NetworkMode 仅识别内置网络与管理器的 Npcap 通道（AF_UNIX 或兼容旧版回环 TCP），其他拓扑交由用户管理。
+func isProxyBridgeBackend(backend string) bool {
+	return streamBackendSocket(backend, ProxyBridgeID) != ""
+}
+
+// NetworkMode 仅识别内置网络与管理器托管的 Npcap / Proxy 通道，其他拓扑交由用户管理。
 func NetworkMode(enabled bool, extra string) string {
 	args, err := ShellArgs(extra)
 	if err != nil {
@@ -186,6 +195,9 @@ func NetworkMode(enabled bool, extra string) string {
 	if n.backends == 1 && n.devices == 1 && isPacketBridgeBackend(n.backend) && qemuField(n.device, "netdev") == PacketBridgeID {
 		return "bridge"
 	}
+	if n.backends == 1 && n.devices == 1 && isProxyBridgeBackend(n.backend) && qemuField(n.device, "netdev") == ProxyBridgeID {
+		return "proxy"
+	}
 	if n.backends > 0 || n.devices > 0 {
 		return "custom"
 	}
@@ -195,8 +207,7 @@ func NetworkMode(enabled bool, extra string) string {
 	return "off"
 }
 
-// StripPacketBridgeArgs 仅剥离管理器拥有的 reimsbridge0 桥接主网卡参数，不触碰用户自定义参数。
-func StripPacketBridgeArgs(extra string) string {
+func stripMainBridgeArgs(extra, id string) string {
 	args, err := ShellArgs(extra)
 	if err != nil {
 		return extra
@@ -204,8 +215,8 @@ func StripPacketBridgeArgs(extra string) string {
 	clean := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		if i+1 < len(args) {
-			if (args[i] == "-netdev" && qemuField(args[i+1], "id") == PacketBridgeID) ||
-				(args[i] == "-device" && qemuField(args[i+1], "netdev") == PacketBridgeID) {
+			if (args[i] == "-netdev" && qemuField(args[i+1], "id") == id) ||
+				(args[i] == "-device" && qemuField(args[i+1], "netdev") == id) {
 				i++
 				continue
 			}
@@ -213,6 +224,16 @@ func StripPacketBridgeArgs(extra string) string {
 		clean = append(clean, args[i])
 	}
 	return JoinShellArgs(clean)
+}
+
+// StripPacketBridgeArgs 仅剥离管理器拥有的 reimsbridge0 桥接主网卡参数，不触碰用户自定义参数。
+func StripPacketBridgeArgs(extra string) string {
+	return stripMainBridgeArgs(extra, PacketBridgeID)
+}
+
+// StripProxyBridgeArgs 仅剥离管理器拥有的 reimsproxy0 代理主网卡参数，不触碰用户自定义参数。
+func StripProxyBridgeArgs(extra string) string {
+	return stripMainBridgeArgs(extra, ProxyBridgeID)
 }
 
 // BuildNetworkExtra 只替换 net0/reimsbridge0；保留其他网卡、设备与用户参数。
@@ -283,6 +304,9 @@ func VerifyNetworkCommand(command, mode string) error {
 		if mode == "bridge" && isPacketBridgeBackend(n.backend) && qemuField(n.device, "netdev") == PacketBridgeID {
 			return nil
 		}
+		if mode == "proxy" && isProxyBridgeBackend(n.backend) && qemuField(n.device, "netdev") == ProxyBridgeID {
+			return nil
+		}
 		if mode == "nat" && strings.HasPrefix(n.backend, "user,") {
 			return nil
 		}
@@ -301,8 +325,8 @@ func packetBackendPort(backend string) int {
 	return port
 }
 
-func packetBackendSocket(backend string) string {
-	if !strings.HasPrefix(backend, "stream,") || qemuField(backend, "id") != PacketBridgeID || qemuField(backend, "server") != "off" || qemuField(backend, "addr.type") != "unix" {
+func streamBackendSocket(backend, id string) string {
+	if !strings.HasPrefix(backend, "stream,") || qemuField(backend, "id") != id || qemuField(backend, "server") != "off" || qemuField(backend, "addr.type") != "unix" {
 		return ""
 	}
 	path := strings.TrimSpace(qemuField(backend, "addr.path"))
@@ -310,6 +334,10 @@ func packetBackendSocket(backend string) string {
 		return ""
 	}
 	return path
+}
+
+func packetBackendSocket(backend string) string {
+	return streamBackendSocket(backend, PacketBridgeID)
 }
 
 func PacketBridgePort(extra string) int {
@@ -324,7 +352,7 @@ func PacketBridgePort(extra string) int {
 	return packetBackendPort(main.backend)
 }
 
-func PacketBridgeSocket(extra string) string {
+func mainBridgeSocket(extra, id string) string {
 	args, err := ShellArgs(extra)
 	if err != nil {
 		return ""
@@ -333,7 +361,27 @@ func PacketBridgeSocket(extra string) string {
 	if err != nil {
 		return ""
 	}
-	return packetBackendSocket(main.backend)
+	return streamBackendSocket(main.backend, id)
+}
+
+func PacketBridgeSocket(extra string) string {
+	return mainBridgeSocket(extra, PacketBridgeID)
+}
+
+func ProxyBridgeSocket(extra string) string {
+	return mainBridgeSocket(extra, ProxyBridgeID)
+}
+
+// NetworkModeSummary returns the canonical UI summary tag for managed L2 network modes.
+func NetworkModeSummary(mode, fallback string) string {
+	switch mode {
+	case "bridge":
+		return "Npcap"
+	case "proxy":
+		return "Proxy"
+	default:
+		return fallback
+	}
 }
 
 // RequireUnixNetworkTransports 在恢复已封存参数前检查管理器拥有的全部帧通道。
@@ -356,12 +404,12 @@ func RequireUnixNetworkTransports(extra string) error {
 		}
 		id := qemuField(value, "id")
 		for _, field := range qemuFields(value) {
-			if (field == "id="+PacketBridgeID || field == "id=reimstools-out" || field == "id=reimstools-in") && id != strings.TrimPrefix(field, "id=") {
+			if (field == "id="+PacketBridgeID || field == "id="+ProxyBridgeID || field == "id=reimstools-out" || field == "id=reimstools-in") && id != strings.TrimPrefix(field, "id=") {
 				return networkError("legacy_transport", nil)
 			}
 		}
-		if option == "-netdev" && id == PacketBridgeID {
-			if packetBackendSocket(value) == "" || hasQEMUField(value, "addr.host", "addr.port") {
+		if option == "-netdev" && (id == PacketBridgeID || id == ProxyBridgeID) {
+			if streamBackendSocket(value, id) == "" || hasQEMUField(value, "addr.host", "addr.port") {
 				return networkError("legacy_transport", nil)
 			}
 		}
@@ -405,8 +453,7 @@ func MainNetworkMAC(command string) (string, error) {
 	return value, nil
 }
 
-// PacketBridgeUnixTokens 为参数归属账本构造桥接主网卡的 AF_UNIX QEMU 参数片段，不再复制固化上游设备行。
-func PacketBridgeUnixTokens(mac, socketPath string) ([]string, error) {
+func streamUnixTokens(id, mac, socketPath string) ([]string, error) {
 	hw, err := net.ParseMAC(strings.TrimSpace(mac))
 	if err != nil || len(hw) != 6 || hw[0]&1 != 0 {
 		return nil, networkError("mac_invalid", err)
@@ -415,12 +462,22 @@ func PacketBridgeUnixTokens(mac, socketPath string) ([]string, error) {
 	if socketPath == "" {
 		return nil, networkError("packet_loopback", nil)
 	}
-	netdevVal := fmt.Sprintf("stream,id=%s,server=off,addr.type=unix,addr.path=%s,reconnect-ms=1000", PacketBridgeID, escapeQEMUOptPath(socketPath))
+	netdevVal := fmt.Sprintf("stream,id=%s,server=off,addr.type=unix,addr.path=%s,reconnect-ms=1000", id, escapeQEMUOptPath(socketPath))
 	if strings.ContainsAny(netdevVal, " \t") {
 		netdevVal = `"` + strings.ReplaceAll(netdevVal, `"`, `\"`) + `"`
 	}
 	return []string{
 		"-netdev", netdevVal,
-		"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,id=net0,mac=%s,addr=0x3", PacketBridgeID, strings.ToLower(hw.String())),
+		"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,id=net0,mac=%s,addr=0x3", id, strings.ToLower(hw.String())),
 	}, nil
+}
+
+// PacketBridgeUnixTokens 为参数归属账本构造桥接主网卡的 AF_UNIX QEMU 参数片段，不再复制固化上游设备行。
+func PacketBridgeUnixTokens(mac, socketPath string) ([]string, error) {
+	return streamUnixTokens(PacketBridgeID, mac, socketPath)
+}
+
+// ProxyBridgeUnixTokens 为参数归属账本构造安全代理主网卡的 AF_UNIX QEMU 参数片段。
+func ProxyBridgeUnixTokens(mac, socketPath string) ([]string, error) {
+	return streamUnixTokens(ProxyBridgeID, mac, socketPath)
 }

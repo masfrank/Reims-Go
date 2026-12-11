@@ -155,7 +155,9 @@ func (a *App) initPlugins() {
 					}
 				})
 			},
-			StopPacketBridges: a.closePacketBridges,
+			StopPacketBridges:   a.closePacketBridges,
+			RestoreProxyBridges: a.restoreProxyBridgesHook,
+			StopProxyBridges:    a.closeProxyBridges,
 			OnInstallGuidesChanged: func() {
 				a.emitStateChanged()
 			},
@@ -484,6 +486,9 @@ func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 	a.syncInputFilters()
 	if pluginID == builtin.IDClipboard {
 		a.syncClipboardPolicies()
+	}
+	if pluginID == builtin.IDProxyBridge {
+		a.onProxySettingsChanged(vmName)
 	}
 	if vmName != "" && pluginID != "" {
 		a.mu.Lock()

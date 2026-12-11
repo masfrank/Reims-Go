@@ -552,5 +552,11 @@
   "agentTakeoverPauseSeconds": "{seconds} 秒",
   "settingsWindowHotkeySection": "窗口与快捷键",
   "settingsTroubleshootSub": "导出排障包、兼容性开关与强制退出",
-  "settingsTabAbout": "关于"
+  "settingsTabAbout": "关于",
+  "networkProxy": "安全代理",
+  "networkProxyHint": "通过纯 Go 用户态协议栈将全部 IPv4 TCP 流量与 DNS 严格隧道化至 SOCKS5/HTTP 代理，阻断 IPv6、QUIC/非 DNS UDP、ICMP 与私网泄漏",
+  "networkProxyRunningHint": "运行中支持热重载或重新连接安全代理通道；修改下方「安全代理网关」设置会实时生效",
+  "networkProxyRepair": "重载安全代理通道",
+  "networkProxyConfigureHint": "可在插件页全局设置或下方「安全代理网关」配置上游代理协议、端口、DNS 与每台覆盖",
+  "sshNeedsProxy": "端口转发仅用于 NAT；安全代理模式下流量与 DNS 均经代理网关隧道隔离，本机管理通道由 Guest Tools 提供"
 }

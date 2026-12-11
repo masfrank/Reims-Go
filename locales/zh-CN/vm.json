@@ -370,5 +370,7 @@
   "vmActivityDisplayGpuFallback": "当前使用软件或虚拟显卡渲染（{device}）",
   "vmActivityDisplayGpuReset": "图形通道触发重置，画面可能短暂刷新",
   "vmActivityDisplayRingFull": "图形指令队列已满，可能出现掉帧或卡顿",
-  "vmActivityDisplayWarningDetail": "{detail}"
+  "vmActivityDisplayWarningDetail": "{detail}",
+  "networkProxyCreateHint": "创建前将校验全局安全代理配置；创建后的虚拟机网络流量仅通过所配代理隧道转发，失败保持隔离不回退直连",
+  "networkProxyHostDNSDisabled": "安全代理模式已由内置协议栈隔离接管 DNS，与宿主机 DNS 互斥"
 }

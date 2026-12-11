@@ -119,11 +119,12 @@ interface RowsProps {
   running: boolean
   busyAction?: VMBusyAction
   state: ReturnType<typeof useHostDNS>
+  proxyIsolated?: boolean
   onCopy: (text: string) => void
   onTypeText: (text: string) => void
 }
 
-export const HostDNSRows: React.FC<RowsProps> = ({ locale, detail, running, busyAction, state, onCopy, onTypeText }) => {
+export const HostDNSRows: React.FC<RowsProps> = ({ locale, detail, running, busyAction, state, proxyIsolated = false, onCopy, onTypeText }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { hostDNS, hostDNSLoadErr, hostDNSBusy, handleToggleHostDNS, locked } = state
   const busy = busyAction !== undefined
@@ -139,7 +140,13 @@ export const HostDNSRows: React.FC<RowsProps> = ({ locale, detail, running, busy
   const showDisableSub = dnsActive || dnsStale || (dnsEnabled && running && !dnsReported)
 
   let dnsStatus: React.ReactNode
-  if (hostDNSLoadErr && hostDNS === null) {
+  if (proxyIsolated && !dnsEnabled) {
+    dnsStatus = (
+      <span className="conn-meta" title={tr('networkProxyHostDNSDisabled')}>
+        {tr('networkProxyHostDNSDisabled')}
+      </span>
+    )
+  } else if (hostDNSLoadErr && hostDNS === null) {
     dnsStatus = <span className="conn-meta danger-text">{hostDNSLoadErr}</span>
   } else if (dnsEnabled && dnsReported && dnsStale) {
     dnsStatus = (
@@ -187,7 +194,7 @@ export const HostDNSRows: React.FC<RowsProps> = ({ locale, detail, running, busy
         <Switch
           label={tr('guestToolsHostDNS')}
           checked={dnsEnabled}
-          disabled={busy || locked || hostDNSBusy || hostDNS === null || (dnsEnabled && (dnsActive || dnsStale))}
+          disabled={proxyIsolated || busy || locked || hostDNSBusy || hostDNS === null || (dnsEnabled && (dnsActive || dnsStale))}
           onChange={(checked) => void handleToggleHostDNS(checked)}
         />
       </div>

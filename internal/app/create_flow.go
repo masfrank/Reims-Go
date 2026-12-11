@@ -41,10 +41,10 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 		return fmt.Errorf("%s", issues[0].Message)
 	}
 	if opts.NetworkMode != "" {
-		enabled := opts.NetworkMode != "off"
+		enabled := opts.NetworkMode != "off" && opts.NetworkMode != "proxy"
 		opts.Network = &enabled
 	}
-	if opts.NetworkMode == "bridge" {
+	if opts.NetworkMode == "bridge" || opts.NetworkMode == "proxy" {
 		opts.SSHPort = 0
 	}
 	cfgCopy := a.runtimeConfig()
@@ -72,7 +72,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 	ctx, cancel := context.WithCancel(createCtx)
 	defer cancel()
 	taskID, w, finishTask := a.ctlTaskWriter("vm-create", opts.Name, cancel)
-	if opts.NetworkMode == "bridge" {
+	if opts.NetworkMode == "bridge" || opts.NetworkMode == "proxy" {
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: networkmsg.Text(a.locale(), "log.create_network_prepare"), Percent: -1})
 	}
 	if err := a.prepareCreateNetwork(ctx, c, opts); err != nil {
@@ -255,8 +255,8 @@ func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []hos
 			a.emitVMLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
 		}
 	}
-	if opts.NetworkMode == "bridge" {
-		if _, networkErr := a.applyVMNetwork(ctx, opts.Name, "bridge", opts.UplinkGUID); networkErr != nil {
+	if opts.NetworkMode == "bridge" || opts.NetworkMode == "proxy" {
+		if _, networkErr := a.applyVMNetwork(ctx, opts.Name, opts.NetworkMode, opts.UplinkGUID); networkErr != nil {
 			err = networkmsg.Error("create_bridge_pending", networkErr, "name", opts.Name)
 			finishTask(err)
 			a.emitVMLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
@@ -294,6 +294,13 @@ func createInstallerTarget(opts reims.CreateOpts) (kind, version string) {
 
 // 在分配磁盘前准备依赖，真正应用时仍重新检查出口。
 func (a *App) prepareCreateNetwork(ctx context.Context, c networkControlClient, opts reims.CreateOpts) error {
+	if opts.NetworkMode == "proxy" {
+		if !a.proxyPluginEnabled() {
+			return networkmsg.Error("proxy_plugin_disabled", nil)
+		}
+		_, err := a.resolveProxyRuntimeConfig(opts.Name)
+		return err
+	}
 	if opts.NetworkMode != "bridge" {
 		return nil
 	}

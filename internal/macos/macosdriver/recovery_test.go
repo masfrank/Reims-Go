@@ -49,4 +49,14 @@ func TestShouldEnableNetworkAfterInstallPreservesBridgeAndCustom(t *testing.T) {
 			t.Fatal("finishInstall must NOT overwrite custom network topology")
 		}
 	})
+
+	t.Run("proxy via network record keeps network=false", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := reims.SaveNetworkRecord(dir, reims.NetworkRecord{Version: 1, Mode: "proxy"}); err != nil {
+			t.Fatal(err)
+		}
+		if shouldEnableNetworkAfterInstall(reims.VMDetail{Directory: dir, Network: false}) {
+			t.Fatal("finishInstall must NOT turn on built-in NAT for proxy VM")
+		}
+	})
 }

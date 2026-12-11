@@ -276,6 +276,7 @@ func (a *App) stopVM(ctx context.Context, driverID, name string, force bool) err
 			a.cancelRebootWatcher(ref.Name)
 			stopVMMonitor(ref.Name)
 			a.stopPacketBridge(ref.Name)
+			a.stopProxyBridge(ref.Name)
 			a.syncAspectLockTargets()
 		}
 		a.mu.Lock()
@@ -374,6 +375,7 @@ func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 			a.cancelRebootWatcher(ref.Name)
 			stopVMMonitor(ref.Name)
 			a.stopPacketBridge(ref.Name)
+			a.stopProxyBridge(ref.Name)
 		}
 		w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(ref.DriverID, ref.Name, line) })
 		var deleteErr error
@@ -404,6 +406,7 @@ func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 			a.cancelRebootWatcher(ref.Name)
 			stopVMMonitor(ref.Name)
 			a.stopPacketBridge(ref.Name)
+			a.stopProxyBridge(ref.Name)
 		}
 		_ = a.StopAgentSession(ref.DriverID, ref.Name)
 		a.telemetryMu.Lock()

@@ -176,11 +176,8 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if err := reims.CreateCoWOverlay(ctx, active.QemuImgPath(), env, srcDisk, overlayPath, stdout, stderr); err != nil {
 		return err
 	}
-	audio, network, logs := src.Audio, src.Network, src.Logs
-	// 克隆默认回到 NAT，不能复用源虚拟机的独立帧端口。
-	if src.NetworkMode == "bridge" {
-		network = true
-	}
+	audio, logs := src.Audio, src.Logs
+	network, clonePort := clonedNetworkSettings(src, clonePort)
 	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &src.Capture, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
 	if err := c.RegisterCoWClone(ctx, createOpts, stdout, stderr); err != nil {
 		return err
@@ -225,4 +222,17 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	}
 	_, _ = fmt.Fprintf(stdout, "CoW clone %s ready (backing image %s untouched)\n", cloneName, srcDisk)
 	return nil
+}
+
+// clonedNetworkSettings enforces Fail-Closed cloning: bridged VMs reset to NAT
+// without reusing the source's packet socket, while proxy VMs stay isolated offline
+// (network=false, SSHPort=0) until explicitly reconfigured with their own tunnel.
+func clonedNetworkSettings(src reims.VMDetail, resolvedSSHPort int) (network bool, sshPort int) {
+	if src.NetworkMode == "proxy" {
+		return false, 0
+	}
+	if src.NetworkMode == "bridge" {
+		return true, resolvedSSHPort
+	}
+	return src.Network, resolvedSSHPort
 }

@@ -65,6 +65,8 @@ type HostCallbacks struct {
 	// 返回取消并等待本次恢复任务结束的清理函数，由插件 scope 先于通道释放执行。
 	RestorePacketBridges   func(context.Context) func()
 	StopPacketBridges      func()
+	RestoreProxyBridges    func(context.Context) func()
+	StopProxyBridges       func()
 	OnInstallGuidesChanged func()
 	SyncInstallGuides      func()
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
@@ -99,6 +101,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 		defClipboard(ver, desiredFn),
 		defInput(ver, cb, desiredFn),
 		defNpcapBridge(ver, cb, desiredFn),
+		defProxyBridge(ver, cb, desiredFn),
 		defComputerUse(ver, desiredFn),
 		defAppWindow(ver, cb, desiredFn),
 		defDownloaderParallel(ver, cb, desiredFn),
@@ -182,7 +185,8 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 						rec, _ := reims.ReadNetworkRecord(p.VMDir)
 						netEnabled, _ := reims.ReadVMNetworkEnabled(p.VMDir)
 						mode := reims.EffectiveNetworkMode(netEnabled, p.ExtraArgs, rec)
-						if mode == "bridge" && sc.Registry().IsActive(IDNpcapBridge) {
+						if (mode == "bridge" && sc.Registry().IsActive(IDNpcapBridge)) ||
+							(mode == "proxy" && sc.Registry().IsActive(IDProxyBridge)) {
 							loc := i18n.Auto
 							if cb.GetConfig != nil {
 								loc = cb.GetConfig().Locale

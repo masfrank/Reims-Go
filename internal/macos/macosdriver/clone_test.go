@@ -1,6 +1,10 @@
 package macosdriver
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Nwflower/reims-go/internal/macos/reims"
+)
 
 func TestCloneSSHPort(t *testing.T) {
 	never := func(int) bool { return false }
@@ -35,5 +39,17 @@ func TestCloneSSHPort(t *testing.T) {
 				t.Fatalf("cloneSSHPort(%d) = %d, want %d", tt.sourcePort, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestClonedNetworkSettingsFailClosedForProxy(t *testing.T) {
+	if netOn, port := clonedNetworkSettings(reims.VMDetail{NetworkMode: "proxy", Network: false, SSHPort: 2222}, 2223); netOn || port != 0 {
+		t.Fatalf("proxy clone = (%v, %d), want (false, 0) fail-closed", netOn, port)
+	}
+	if netOn, port := clonedNetworkSettings(reims.VMDetail{NetworkMode: "bridge", Network: false}, 2223); !netOn || port != 2223 {
+		t.Fatalf("bridge clone = (%v, %d), want (true, 2223)", netOn, port)
+	}
+	if netOn, port := clonedNetworkSettings(reims.VMDetail{NetworkMode: "nat", Network: true}, 2223); !netOn || port != 2223 {
+		t.Fatalf("nat clone = (%v, %d), want (true, 2223)", netOn, port)
 	}
 }

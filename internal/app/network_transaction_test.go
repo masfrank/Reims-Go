@@ -114,6 +114,9 @@ func TestClearManagedNetworkLedgerPreservesOtherFragments(t *testing.T) {
 			builtin.IDNpcapBridge: {
 				{PluginID: builtin.IDNpcapBridge, Key: "npcap-bridge", Tokens: []string{"-netdev", "stream,id=reimsbridge0"}},
 			},
+			builtin.IDProxyBridge: {
+				{PluginID: builtin.IDProxyBridge, Key: "bridge-proxy-network", Tokens: []string{"-netdev", "stream,id=reimsproxy0"}},
+			},
 			builtin.IDGuestTools: {
 				{PluginID: builtin.IDGuestTools, Key: "guest-tools-network", Tokens: []string{"-netdev", "user,id=reimstools-net"}},
 				{PluginID: builtin.IDGuestTools, Key: "reimstools", Tokens: []string{"-drive", "id=reimstools"}},
@@ -134,6 +137,9 @@ func TestClearManagedNetworkLedgerPreservesOtherFragments(t *testing.T) {
 	}
 	if _, ok := after.Owners[builtin.IDNpcapBridge]; ok {
 		t.Fatal("expected npcap-bridge owner removed from ledger")
+	}
+	if _, ok := after.Owners[builtin.IDProxyBridge]; ok {
+		t.Fatal("expected proxy-bridge owner removed from ledger")
 	}
 	gt := after.Owners[builtin.IDGuestTools]
 	if len(gt) != 1 || gt[0].Key != "reimstools" {
