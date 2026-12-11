@@ -14,6 +14,7 @@ export const AREAS = [
   "internal/host,internal/driver,internal/vmstart,internal/lifecycle",
   "internal/packetbridge,internal/netproxy,internal/networkmsg,internal/qmp,internal/console,internal/control",
   "internal/runtime,internal/selfupdate,internal/fetch,internal/downloader,internal/datamigrate,internal/cli",
+  "internal/managedproxy,internal/proxyimport,internal/proxybridge,internal/egressguard,internal/guestenv,internal/mediascrub,internal/quarantine",
   "frontend/src",
 ];
 const MARKER = "<!-- reims-diagnosis:";
